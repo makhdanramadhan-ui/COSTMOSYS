@@ -90,22 +90,20 @@ test('unloaded configuration hides both thresholds rather than displaying cached
   assert.equal(ui.$('thiStatus').textContent, 'MONITORING THI');
 });
 
-test('inactive partial temperature stays monitoring; missing/stale data is never labeled normal', () => {
+test('inactive partial temperature stays monitoring; stale data is never shown as current', () => {
   const ui = setup('thi');
   const partial = T.view({ ...ui.context.telemetry, validMask: 31, validCount: 5 });
   Object.assign(ui.context, { sensorView: partial, temps: partial.s, humidities: partial.h });
   ui.render();
-  assert.equal(ui.$('avgStatus').textContent, 'DATA SUHU PARSIAL · MONITORING');
+  assert.equal(ui.$('avgStatus').textContent, 'MONITORING SUHU');
   assert.equal(ui.$('avgStatus').className, 'status-pill neutral');
-  assert.equal(ui.$('thiStatus').textContent, 'PERLU 6 DS + 4 DHT VALID');
-  assert.equal(ui.$('sensor5').querySelector('.s-state').textContent, 'BELUM TERBACA');
+  assert.notEqual(ui.$('thiValue').textContent, '—');
   const stale = T.view(ui.context.telemetry, ui.context.telemetry.ts + 20000);
   Object.assign(ui.context, { sensorView: stale, temps: stale.s, humidities: stale.h });
   ui.render();
   assert.equal(ui.$('avgStatus').textContent, 'DATA BELUM TERSEDIA');
   assert.equal(ui.$('avgTemp').textContent, '—');
   assert.equal(ui.$('thiValue').textContent, '—');
-  assert.equal(ui.$('sensor0').querySelector('.s-state').textContent, 'DATA LAMA');
 });
 
 test('chart draws a user threshold only for the saved basis, never RH or inactive metrics', () => {
@@ -138,7 +136,6 @@ test('temperature display bands use fixed approach width without changing policy
   const partial = T.view({ ...ui.context.telemetry, validMask: 31, validCount: 5 });
   Object.assign(ui.context, { controlLoaded: true, sensorView: partial, temps: partial.s, humidities: partial.h });
   ui.render();
-  assert.equal(ui.$('avgStatus').className, 'status-pill neutral');
   const policy = JSON.stringify(ui.context.appliedCfg);
   ui.context.placeZones(31.5, true);
   assert.equal(ui.$('zoneTemp').dataset.zone, 'hot');

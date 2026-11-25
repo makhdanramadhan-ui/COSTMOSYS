@@ -10,7 +10,7 @@
   <script>
   try { document.documentElement.dataset.theme = localStorage.getItem('scs_theme') === 'dark' ? 'dark' : 'light'; } catch {}
   </script>
-  <link rel="stylesheet" href="css/style.css?v=55" />
+  <link rel="stylesheet" href="css/style.css?v=56" />
 </head>
 <body>
 <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -68,7 +68,7 @@
         <button id="btnLogin" class="btn login-submit" type="submit"><span id="loginButtonText">Masuk ke dashboard</span><svg class="icon"><use href="#i-arrow"/></svg></button>
       </form>
       <div id="fbStatus" class="auth-status" role="status" aria-live="polite">Memeriksa sesi login…</div>
-      <div class="auth-help"><b>Belum punya akses?</b><p>Hubungi administrator kandang untuk mendapatkan akun. Tidak ada pendaftaran publik.</p><p>THI di COSTMOSYS menggambarkan kondisi lingkungan kandang, bukan diagnosis stres atau kesehatan sapi.</p></div>
+      <div class="auth-help"><b>Belum punya akses?</b><p>Hubungi administrator kandang untuk mendapatkan akun. Tidak ada pendaftaran publik.</p></div>
     </div>
     <div class="auth-entry-footer"><span>COSTMOSYS · Monitoring &amp; sprinkler</span><span>Autentikasi Firebase</span></div>
   </section>
@@ -124,14 +124,14 @@
             <div class="zone-legend"><div class="zone-ok"><b>Di bawah rentang pendekatan</b><span id="zoneOkText">Belum aktif</span></div><div class="zone-warn"><b>Mendekati threshold</b><span id="zoneWarnText">Belum aktif</span></div><div class="zone-hot"><b>Threshold tercapai</b><span id="zoneHotText">Belum aktif</span></div></div>
             <p id="zoneNote" class="hint">Menunggu pengaturan tersimpan.</p>
           </div>
-          <div class="mini-stats"><div>Titik terendah <b id="minTemp">—</b></div><div>Titik tertinggi <b id="maxTemp">—</b></div><div data-threshold-basis="temperature" hidden>Threshold suhu <b id="thresholdLabel">—</b></div></div><p class="snapshot-note">Min/maks antar titik · pembacaan terkini</p><p id="dsSummary" class="hint metric-footnote">0/6 sensor valid</p><button id="btnTemperatureDetails" class="btn sensor-detail-btn" type="button" data-sensors="temperature" aria-haspopup="dialog" aria-controls="sensorDialog">Lihat titik sensor <svg class="icon"><use href="#i-arrow"/></svg></button></article>
+          <div class="mini-stats"><div>Titik terendah <b id="minTemp">—</b></div><div>Titik tertinggi <b id="maxTemp">—</b></div><div data-threshold-basis="temperature" hidden>Threshold suhu <b id="thresholdLabel">—</b></div></div><p class="snapshot-note">Min/maks antar titik · pembacaan terkini</p><p id="dsSummary" class="hint metric-footnote" hidden></p><button id="btnTemperatureDetails" class="btn sensor-detail-btn" type="button" data-sensors="temperature" aria-haspopup="dialog" aria-controls="sensorDialog">Lihat titik sensor <svg class="icon"><use href="#i-arrow"/></svg></button></article>
         <article class="card metric-card humidity-summary"><div class="metric-heading"><span class="metric-icon cool"><svg class="icon" aria-hidden="true"><use href="#i-drop"/></svg></span><div><div class="card-label">Kelembapan udara</div><span class="metric-source">4 titik · DHT22</span></div><span class="metric-code">RH</span></div><div class="avg-value"><span id="avgHumidity">—</span><span class="unit">%RH</span></div><div id="humidityStatus" class="status-pill neutral">MENUNGGU DATA</div>
           <div class="ruler" id="rulerRh" aria-hidden="true"><i class="ruler-span" hidden></i><i class="ruler-mark" hidden></i><span class="ruler-end lo">20</span><span class="ruler-end hi">100</span></div>
-          <div class="mini-stats"><div>Titik terendah <b id="minHumidity">—</b></div><div>Titik tertinggi <b id="maxHumidity">—</b></div></div><p class="snapshot-note">Min/maks antar titik · pembacaan terkini</p><p id="rhSummary" class="hint metric-footnote">0/4 sensor valid · input RH untuk THI</p><button id="btnHumidityDetails" class="btn sensor-detail-btn" type="button" data-sensors="humidity" aria-haspopup="dialog" aria-controls="sensorDialog">Lihat titik kelembapan <svg class="icon"><use href="#i-arrow"/></svg></button></article>
+          <div class="mini-stats"><div>Titik terendah <b id="minHumidity">—</b></div><div>Titik tertinggi <b id="maxHumidity">—</b></div></div><p class="snapshot-note">Min/maks antar titik · pembacaan terkini</p><p id="rhSummary" class="hint metric-footnote">input RH untuk THI</p><button id="btnHumidityDetails" class="btn sensor-detail-btn" type="button" data-sensors="humidity" aria-haspopup="dialog" aria-controls="sensorDialog">Lihat titik kelembapan <svg class="icon"><use href="#i-arrow"/></svg></button></article>
         <article class="card metric-card thi-summary"><div class="metric-heading"><span class="metric-icon sage"><svg class="icon" aria-hidden="true"><use href="#i-leaf"/></svg></span><div><div class="card-label">Indeks THI kandang</div><span class="metric-source">Agregat suhu &amp; kelembapan</span></div><span class="metric-code">THI</span></div><div class="avg-value"><span id="thiValue">—</span><span class="unit">THI</span></div><div id="thiStatus" class="status-pill neutral">MENUNGGU DATA</div>
           <div class="ruler" id="rulerThi" aria-hidden="true"><i class="ruler-thr" hidden></i><i class="ruler-mark" hidden></i><span class="ruler-end lo">60</span><span class="ruler-end hi">95</span></div>
           <div class="mini-stats" data-threshold-basis="thi" hidden><div>Threshold THI <b id="thiThresholdLabel">—</b></div></div>
-          <details class="thi-method"><summary>Cara menghitung THI</summary><p>Dihitung dengan rata-rata suhu dan kelembapan, dengan T sebagai suhu dan RH sebagai kelembapan:<br>THI = (1.8 * T + 32) - (0.55 - 0.0055 * RH) * (1.8 * T - 26).</p></details><p id="thiSummary" class="hint metric-footnote">Rata-rata 6 DS + RH rata-rata 4 DHT</p></article>
+          <details class="thi-method"><summary>Cara menghitung THI</summary><p>Dihitung dengan rata-rata suhu dan kelembapan, dengan T sebagai suhu dan RH sebagai kelembapan:<br>THI = (1.8 * T + 32) - (0.55 - 0.0055 * RH) * (1.8 * T - 26).</p></details><p id="thiSummary" class="hint metric-footnote">Rata-rata suhu DS dan RH DHT terkini</p></article>
       </section>
 
       <section class="cond-section" data-page="dash" aria-labelledby="condTitle">
@@ -157,8 +157,8 @@
             <section class="control-section" aria-labelledby="basisTitle">
               <h3 id="basisTitle" class="control-step">Dasar kontrol</h3>
               <div class="auto-src basis-selector">
-                <label class="src-card"><input type="radio" name="controlBasis" id="basisTemperature" value="temperature" checked/><div><b>Suhu DS</b><span>Wajib 6 DS valid</span></div></label>
-                <label class="src-card"><input type="radio" name="controlBasis" id="basisThi" value="thi"/><div><b>THI agregat</b><span>6 DS + 4 DHT valid</span></div></label>
+                <label class="src-card"><input type="radio" name="controlBasis" id="basisTemperature" value="temperature" checked/><div><b>Suhu DS</b><span>Minimal 1 DS terbaca</span></div></label>
+                <label class="src-card"><input type="radio" name="controlBasis" id="basisThi" value="thi"/><div><b>THI agregat</b><span>Minimal 1 DS + 1 DHT terbaca</span></div></label>
               </div>
               <p id="controlBasisHint" class="hint">Hanya profil terpilih yang mengendalikan relay. Suhu dan THI tersimpan terpisah.</p>
             </section>
@@ -182,12 +182,12 @@
                   <label><span>Maksimal semprot per hari</span><input id="inMaxCycles" aria-describedby="quotaHelp" type="number" step="1" min="1" max="100" value="3" required/></label>
                 </div></div>
               </div>
-              <p id="cycleHelp" class="cycle-help">Threshold memulai semprot selama durasi yang dipilih, bukan menentukan kapan berhenti. Cooldown dihitung sejak sprinkler mati. Sensor tidak lengkap atau jadwal berakhir dapat menghentikan semprot lebih awal.</p>
+              <p id="cycleHelp" class="cycle-help">Threshold memulai semprot selama durasi yang dipilih, bukan menentukan kapan berhenti. Cooldown dihitung sejak sprinkler mati. Sensor tidak terbaca atau jadwal berakhir dapat menghentikan semprot lebih awal.</p>
               <p id="quotaHelp" class="cycle-help">Batas ini menghitung mulai semprot otomatis per hari WIB pada perangkat, dipakai bersama profil Suhu dan THI. Semprot manual tidak termasuk batas otomatis dan menyala sampai dimatikan.</p>
             </section>
           </div>
           <div class="sched-box" id="schedGroup"><div class="sched-head"><span id="scheduleTitle">Jendela jadwal Suhu (maks 6×)</span><button id="btnAddSched" class="btn small"><svg class="icon"><use href="#i-plus"/></svg> Tambah jadwal</button></div><div id="schedList"></div><div id="schedHint" class="hint"></div></div>
-          <div class="control-actions"><p class="hint save-note"><svg class="icon"><use href="#i-lock"/></svg> Pengaturan otomatis mengikuti kelengkapan sensor.</p><button id="btnSaveCfg" class="btn blue">Simpan pengaturan</button></div>
+          <div class="control-actions"><p class="hint save-note"><svg class="icon"><use href="#i-lock"/></svg> Pengaturan otomatis memakai pembacaan sensor terkini.</p><button id="btnSaveCfg" class="btn blue">Simpan pengaturan</button></div>
         </article>
       </section>
 
@@ -243,10 +243,10 @@
     <div class="sensor-dialog-header"><h2 id="sensorDialogTitle">Detail titik sensor</h2><button id="btnCloseSensors" class="icon-button" type="button" aria-label="Tutup detail sensor" autofocus><svg class="icon"><use href="#i-close"/></svg></button></div>
     <div class="sensor-dialog-body">
       <section id="sensorSection" class="sensor-section" data-sensor-panel="temperature" hidden>
-        <div class="section-title"><div><h3 id="sensorTitle">6 titik suhu kandang</h3><p class="hint">Semua titik ditampilkan, termasuk sensor yang tidak terbaca.</p></div><span id="updateAge" class="update-chip">Belum ada data perangkat</span></div>
-        <div id="sensorGrid" class="grid grid-6"></div><div id="noSensor" class="notice" style="display:none">Tidak ada suhu DS yang valid dan terkini. Periksa daya, jalur GPIO4/14/18 dan pull-up tiap sensor. Kontrol suhu otomatis memerlukan 6 DS valid.</div>
+        <div class="section-title"><div><h3 id="sensorTitle">6 titik suhu kandang</h3><p class="hint">Semua titik sensor ditampilkan.</p></div><span id="updateAge" class="update-chip">Belum ada data perangkat</span></div>
+        <div id="sensorGrid" class="grid grid-6"></div><div id="noSensor" class="notice" style="display:none">Tidak ada suhu DS yang valid dan terkini. Periksa daya, jalur GPIO4/14/18 dan pull-up tiap sensor. Kontrol suhu otomatis memerlukan minimal 1 DS valid.</div>
       </section>
-      <section class="sensor-section humidity-section" data-sensor-panel="humidity" hidden><div class="section-title"><div><h3>Udara di sekitar ternak</h3><p class="hint">4 titik DHT22 · kelembapan sebagai input RH untuk THI.</p></div><span id="humidityCount" class="update-chip">0/4 valid</span></div><div id="humidityGrid" class="grid humidity-grid"></div><div class="method-note"><p>THI memakai suhu rata-rata <b>6 DS</b> dan RH rata-rata <b>4 DHT</b>, bukan suhu DHT. Seluruh 10 input harus valid dan terkini. Ini THI agregat kandang, bukan diagnosis stres atau THI tiap titik.</p></div></section>
+      <section class="sensor-section humidity-section" data-sensor-panel="humidity" hidden><div class="section-title"><div><h3>Udara di sekitar ternak</h3><p class="hint">4 titik DHT22 · kelembapan sebagai input RH untuk THI.</p></div><span id="humidityCount" class="update-chip" hidden></span></div><div id="humidityGrid" class="grid humidity-grid"></div><div class="method-note"><p>THI memakai suhu rata-rata DS valid dan RH rata-rata DHT valid, bukan suhu DHT. THI dihitung bila minimal 1 DS dan 1 DHT terbaca terkini. Ini THI agregat kandang, bukan diagnosis stres atau THI tiap titik.</p></div></section>
     </div>
   </dialog>
 
@@ -258,7 +258,7 @@
 <script src="js/core.js?v=42"></script>
 <script src="js/access.js?v=44"></script>
 <script src="js/control.js?v=42"></script>
-<script src="js/telemetry.js?v=42"></script>
+<script src="js/telemetry.js?v=43"></script>
 <script src="js/herd.js?v=1"></script>
 <script src="js/config.js?v=42"></script>
 <script src="js/firebase-public.js?v=42"></script>
@@ -276,7 +276,7 @@ window.addEventListener('error', function (e) {
 }, true);
 </script>
 <script type="module" src="js/firebase.js?v=45"></script>
-<script src="js/app.js?v=47"></script>
+<script src="js/app.js?v=48"></script>
 <script src="js/admin.js?v=47"></script>
 </body>
 </html>

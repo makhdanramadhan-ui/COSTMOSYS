@@ -45,7 +45,7 @@ constexpr uint32_t HUMIDITY_LOCAL_TIMEOUT_MS = 7000;
 constexpr uint32_t TELEMETRY_MS = 2000;
 constexpr uint32_t CONTROL_MS = 5000;
 constexpr uint32_t LOG_MS = 30000;
-constexpr uint32_t WIFI_RETRY_MS = 30000;
+constexpr uint32_t WIFI_RETRY_MS = 15000;
 constexpr uint32_t WIFI_CONNECT_WINDOW_MS = 10000;
 constexpr uint8_t MAX_SLOTS = 6;
 const char FW_VERSION[] = "3.1.1-final-thi-mac-check";
@@ -198,7 +198,7 @@ void serviceLcd(const Snapshot &state) {
   formatLcdRows(
     state.avg, state.validCount > 0 && isfinite(state.avg),
     state.humidityAvg, state.humidityValidCount > 0 && isfinite(state.humidityAvg),
-    state.thi, state.thiComplete && isfinite(state.thi),
+    state.thi, isfinite(state.thi),
     row0, row1
   );
   if (strcmp(row0, lastLcdRow0) != 0) {
@@ -229,7 +229,7 @@ ControlConfig defaultControl() {
 }
 
 bool usableTemperature(float t) {
-  return isfinite(t) && t >= -55.0f && t <= 125.0f;
+  return isfinite(t) && t >= -55.0f && t <= 125.0f && t != 85.0f;
 }
 
 bool usableHumidity(float h) {
@@ -242,6 +242,7 @@ uint32_t addAge(uint32_t age, uint32_t elapsed) {
 
 void beginHumidity() {
   for (int i = 0; i < 2; i++) {
+    pinMode(DHT_PINS[i], INPUT_PULLUP);
     dhtSensors[i].begin();
     dht[i].humidity = dht[i].temperature = NAN;
     Serial.printf("DHT%d DATA GPIO%u\n", i + HUMIDITY_LABEL_BASE, DHT_PINS[i]);
@@ -352,6 +353,8 @@ void beginConversion() {
 
 void scanSensors() {
   for (int i = 0; i < 3; i++) {
+    pinMode(SENSOR_PINS[i], INPUT_PULLUP);
+    delay(10);
     sensors[i].begin();
     sensors[i].setResolution(12);
     sensors[i].setWaitForConversion(false);
@@ -377,7 +380,8 @@ void serviceSensors() {
     converting = false;
   }
   now = millis();
-  if (!converting && uint32_t(now - lastScan) >= 60000) scanSensors();
+  uint32_t scanInterval = localMask == 7 ? 60000 : 5000;
+  if (!converting && uint32_t(now - lastScan) >= scanInterval) scanSensors();
   if (!converting && (!haveLocal || uint32_t(now - sampledAt) >= SAMPLE_MS - CONVERSION_MS))
     beginConversion();
 }
@@ -421,7 +425,7 @@ void buildSnapshot(Snapshot &out) {
   }
   out.humidityAvg = out.humidityValidCount ? sum / out.humidityValidCount : NAN;
   out.thiComplete = out.complete && out.humidityValidMask == 15;
-  out.thi = out.thiComplete ? aggregateThi(out.avg, out.humidityAvg) : NAN;
+  out.thi = out.validCount && out.humidityValidCount ? aggregateThi(out.avg, out.humidityAvg) : NAN;
   out.useThi = control.useThi;
   out.relayOn = relayOn;
   out.capturedAt = now;
@@ -491,7 +495,8 @@ void applyLogic(const Snapshot &state) {
   env.maxCycles = control.maxCycles; env.maxDurationS = control.maxDuration; env.cooldownS = control.cooldown;
   env.manualMode = !strcmp(control.mode, "manual"); env.manualOn = !strcmp(control.manual, "on");
   env.autoSchedule = !strcmp(control.autoSource, "schedule"); env.scheduleActive = state.scheduleOn;
-  env.thiBasis = control.useThi; env.completeTemp = state.complete; env.completeThi = state.thiComplete;
+  env.thiBasis = control.useThi; env.completeTemp = state.validCount > 0;
+  env.completeThi = state.validCount > 0 && state.humidityValidCount > 0;
   env.manualOffEdge = manualOffEdge; manualOffEdge = false;
   env.value = control.useThi ? state.thi : state.avg; env.threshold = control.threshold;
   CycleOut result = cycleStep(cycleState, env, saveCycle);
@@ -504,14 +509,19 @@ String devPath(const char *leaf) {
 
 bool fbWrite(const char *path, const String &payload, bool post = false) {
   if (WiFi.status() != WL_CONNECTED) return false;
-  http.setConnectTimeout(2000);
-  if (!http.begin(tls, devPath(path))) return false;
-  http.setTimeout(4000);
+  http.setConnectTimeout(10000);
+  http.setTimeout(10000);
+  http.setReuse(true);
+  if (!http.begin(tls, devPath(path))) {
+    tls.stop();
+    return false;
+  }
   http.addHeader("Content-Type", "application/json");
   int code = post ? http.POST(payload) : http.PUT(payload);
   http.end();
   if (code < 200 || code >= 300) {
     Serial.printf("Firebase %s gagal: %d\n", path, code);
+    tls.stop();
     return false;
   }
   return true;
@@ -519,13 +529,20 @@ bool fbWrite(const char *path, const String &payload, bool post = false) {
 
 String fbGet(const char *path) {
   if (WiFi.status() != WL_CONNECTED) return "";
-  http.setConnectTimeout(2000);
-  if (!http.begin(tls, devPath(path))) return "";
-  http.setTimeout(4000);
+  http.setConnectTimeout(10000);
+  http.setTimeout(10000);
+  http.setReuse(true);
+  if (!http.begin(tls, devPath(path))) {
+    tls.stop();
+    return "";
+  }
   int code = http.GET();
   String body = code == 200 ? http.getString() : "";
   http.end();
-  if (code != 200) Serial.printf("Firebase GET %s gagal: %d\n", path, code);
+  if (code != 200) {
+    Serial.printf("Firebase GET %s gagal: %d\n", path, code);
+    tls.stop();
+  }
   return body;
 }
 
@@ -568,7 +585,7 @@ void fillTelemetry(JsonDocument &doc, const Snapshot &state) {
   doc["cooldownUntilTs"] = state.cycleClock ? state.cycle.cooldownUntilTs : 0;
   doc["controlBasis"] = state.useThi ? "thi" : "temperature";
   doc["thiComplete"] = state.thiComplete;
-  if (state.thiComplete) doc["thi"] = state.thi;
+  if (isfinite(state.thi)) doc["thi"] = state.thi;
   else doc["thi"] = nullptr;
   JsonArray ages = doc["temperatureAgeMs"].to<JsonArray>();
   for (int i = 0; i < 6; i++) {
@@ -603,7 +620,7 @@ void sendTelemetry(const Snapshot &state) {
   doc["heap"] = ESP.getFreeHeap();
   String body;
   serializeJson(doc, body);
-  fbWrite("telemetry/latest", body);
+  if (fbWrite("telemetry/latest", body)) Serial.println("[Firebase] Telemetry OK");
 }
 
 void sendLog(const Snapshot &state) {
@@ -623,7 +640,7 @@ void sendStatus(const Snapshot &state) {
   doc["controlPolicyVersion"] = CONTROL_POLICY_VERSION;
   doc["controlBasis"] = state.useThi ? "thi" : "temperature";
   doc["thiComplete"] = state.thiComplete;
-  if (state.thiComplete) doc["thi"] = state.thi;
+  if (isfinite(state.thi)) doc["thi"] = state.thi;
   else doc["thi"] = nullptr;
   doc["leftOnline"] = state.leftOnline;
   doc["validCount"] = state.validCount;
@@ -784,7 +801,7 @@ void firebaseTask(void *) {
       printPairingInfo();
       if (WiFi.channel() != ESPNOW_CHANNEL)
         Serial.printf("PERINGATAN: router kanal %d, kiri %u. Samakan kanal!\n", WiFi.channel(), ESPNOW_CHANNEL);
-      configTime(7 * 3600, 0, "pool.ntp.org", "time.nist.gov");
+      configTime(7 * 3600, 0, "pool.ntp.org", "time.nist.gov", "id.pool.ntp.org");
       lastControl = now - CONTROL_MS;
       lastTelemetry = now - TELEMETRY_MS;
       lastLog = now - LOG_MS;
@@ -853,7 +870,7 @@ void setup() {
   beginHumidity();
   scanSensors();
   beginConversion();
-  if (xTaskCreatePinnedToCore(firebaseTask, "firebase", 12288, nullptr, 1, nullptr, 0) != pdPASS)
+  if (xTaskCreatePinnedToCore(firebaseTask, "firebase", 16384, nullptr, 1, nullptr, 0) != pdPASS)
     stopWithError("Gagal memulai task Firebase.");
 }
 

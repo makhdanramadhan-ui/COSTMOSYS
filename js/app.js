@@ -77,7 +77,7 @@ function buildGrid(count){
     d.innerHTML = `<div class="sensor-meta"><span>DS${i+1}</span><span>${i < 3 ? 'KANAN' : 'KIRI'}</span></div><div class="s-name">${SENSOR_NAMES[i]}</div>
       <div class="s-temp">—</div>
       <div class="bar"><i></i></div>
-       <div class="s-state off">MENUNGGU</div>`;
+       <div class="s-state off"></div>`;
     g.appendChild(d);
   }
   renderLegend();
@@ -85,7 +85,7 @@ function buildGrid(count){
 function renderLegend(){
   const leg = $('legend'); leg.innerHTML = '';
   const rh = $('chartMetric').value === 'humidity';
-  if ($('chartMetric').value === 'thi'){ leg.textContent='THI agregat · 6 DS + 4 DHT'; return; }
+  if ($('chartMetric').value === 'thi'){ leg.textContent='THI agregat · DS + DHT terkini'; return; }
   for (let i = 0; i < (rh ? 4 : 6); i++){
     const s = document.createElement('span');
     s.innerHTML = `<i class="swatch" style="background:${COLORS[i]}"></i> ${rh ? 'DHT' : 'DS'}${i+1}`;
@@ -93,7 +93,7 @@ function renderLegend(){
   }
 }
 function buildHumidityGrid(){
-  $('humidityGrid').innerHTML = Array.from({length:4}, (_,i) => `<div class="sensor humidity-sensor" id="humidity${i}"><div class="sensor-meta"><span>DHT${i+1}</span><span>${i < 2 ? 'KANAN' : 'KIRI'}</span></div><div class="s-name">Kelembapan udara</div><div class="s-temp">—</div><div class="bar"><i></i></div><div class="dht-companion hint">Suhu DHT: —</div><div class="s-state off">MENUNGGU</div></div>`).join('');
+  $('humidityGrid').innerHTML = Array.from({length:4}, (_,i) => `<div class="sensor humidity-sensor" id="humidity${i}"><div class="sensor-meta"><span>DHT${i+1}</span><span>${i < 2 ? 'KANAN' : 'KIRI'}</span></div><div class="s-name">Kelembapan udara</div><div class="s-temp">—</div><div class="bar"><i></i></div><div class="dht-companion hint">Suhu DHT: —</div><div class="s-state off"></div></div>`).join('');
 }
 function buildLogHead(count){
   const tr = $('logHead'); if (!tr) return;
@@ -166,7 +166,7 @@ function renderSensors(){
       el.querySelector('.s-temp').textContent = '—';
       el.querySelector('.bar i').style.width = '0%';
       const st = el.querySelector('.s-state'); st.className = 's-state off';
-      st.textContent = sensorView.dsStates[i] === 'stale' ? 'DATA LAMA' : 'BELUM TERBACA';
+      st.textContent = '';
       return;
     }
     el.querySelector('.s-temp').textContent = t.toFixed(1)+'°C';
@@ -187,13 +187,14 @@ function renderSensors(){
   $('thresholdLabel').textContent = controlLoaded ? tempProfile.threshold.toFixed(1)+'°C' : '—';
   const pill = $('avgStatus');
   if (!SCSTelemetry.finite(avg)){ pill.textContent='DATA BELUM TERSEDIA'; pill.className='status-pill neutral'; }
-  else if (!temperatureActive){ pill.textContent=sensorView.complete ? 'MONITORING SUHU' : 'DATA SUHU PARSIAL · MONITORING'; pill.className='status-pill neutral'; }
-  else if (!sensorView.complete){ pill.textContent='DATA PARSIAL · AUTO SUHU DIBLOKIR'; pill.className='status-pill neutral'; }
+  else if (!temperatureActive){ pill.textContent='MONITORING SUHU'; pill.className='status-pill neutral'; }
   else if (zoneOf(avg, tempProfile) === 'hot'){ pill.textContent='THRESHOLD SUHU TERCAPAI'; pill.className='status-pill bahaya'; }
   else if (zoneOf(avg, tempProfile) === 'warn'){ pill.textContent='MENDEKATI THRESHOLD'; pill.className='status-pill waspada'; }
   else { pill.textContent='DI BAWAH RENTANG PENDEKATAN'; pill.className='status-pill normal'; }
-  $('dsSummary').textContent = `${sensorView.validCount}/6 DS valid · rata-rata ${sensorView.complete ? 'lengkap' : 'parsial'}${sensorView.legacy ? ' · firmware lama' : ''}`;
-  $('sensorTitle').textContent = `6 titik suhu · ${sensorView.validCount} valid`;
+  const dsum=$('dsSummary');
+  dsum.hidden = !sensorView.complete;
+  dsum.textContent = sensorView.complete ? '6/6 DS valid' + (sensorView.legacy ? ' · firmware lama' : '') : '';
+  $('sensorTitle').textContent = '6 titik suhu kandang';
   $('noSensor').style.display = telemetry && !shown.length ? '' : 'none';
   $('updateAge').textContent = sensorView.ts ? 'Update ' + new Date(sensorView.ts).toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta'}) + ' WIB · ' + (sensorView.online ? 'terkini' : 'kedaluwarsa') : 'Belum ada telemetry';
   humidities.forEach((h,i) => {
@@ -203,28 +204,32 @@ function renderSensors(){
     el.querySelector('.bar i').style.width = valid ? h + '%' : '0%';
     el.querySelector('.dht-companion').textContent = 'Suhu DHT: ' + fmtValue(sensorView.d[i]) + ' °C';
     const st = el.querySelector('.s-state'); st.className = 's-state ' + (valid ? 'ok' : 'off');
-    st.textContent = valid ? 'TERBACA' : sensorView.rhStates[i] === 'stale' ? 'DATA LAMA' : 'BELUM TERBACA';
+    st.textContent = valid ? 'TERBACA' : '';
   });
   const goodRH = humidities.filter(SCSTelemetry.finite);
   $('avgHumidity').textContent = fmtValue(sensorView.humidityAvg);
   $('minHumidity').textContent = goodRH.length ? Math.min(...goodRH).toFixed(1)+'%' : '—';
   $('maxHumidity').textContent = goodRH.length ? Math.max(...goodRH).toFixed(1)+'%' : '—';
-  $('humidityCount').textContent = `${sensorView.humidityValidCount}/4 valid`;
-  $('rhSummary').textContent = `${sensorView.humidityValidCount}/4 DHT valid · RH untuk THI`;
-  $('humidityStatus').textContent = sensorView.humidityComplete ? '4 TITIK TERPANTAU' : goodRH.length ? 'DATA KELEMBAPAN PARSIAL' : 'DATA BELUM TERSEDIA';
-  $('humidityStatus').className = 'status-pill ' + (sensorView.humidityComplete ? 'normal' : 'neutral');
+  const hc=$('humidityCount');
+  hc.hidden = !sensorView.humidityComplete;
+  hc.textContent = sensorView.humidityComplete ? '4/4 valid' : '';
+  $('rhSummary').textContent = sensorView.humidityComplete ? '4/4 DHT valid · RH untuk THI' : 'RH untuk THI';
+  const hs=$('humidityStatus');
+  hs.hidden = !sensorView.humidityComplete && goodRH.length > 0;
+  hs.textContent = sensorView.humidityComplete ? '4 TITIK TERPANTAU' : goodRH.length ? '' : 'DATA BELUM TERSEDIA';
+  hs.className = 'status-pill ' + (sensorView.humidityComplete ? 'normal' : 'neutral');
   $('thiValue').textContent=fmtValue(sensorView.thi);
   for (const id of ['avgTemp','avgHumidity','thiValue']) $(id).parentElement?.classList.toggle('no-data', $(id).textContent==='—');
   $('thiThresholdLabel').textContent=controlLoaded ? thiProfile.threshold.toFixed(1) : '—';
-  $('thiSummary').textContent=`${sensorView.validCount}/6 DS + ${sensorView.humidityValidCount}/4 DHT valid · THI agregat, bukan per titik`;
+  $('thiSummary').textContent='THI agregat, bukan per titik';
   const thiPill=$('thiStatus');
-  if (!sensorView.thiComplete){ thiPill.textContent='PERLU 6 DS + 4 DHT VALID'; thiPill.className='status-pill neutral'; }
+  if (!SCSTelemetry.finite(sensorView.thi)){ thiPill.textContent='DATA BELUM TERSEDIA'; thiPill.className='status-pill neutral'; }
   else if (!thiActive){ thiPill.textContent='MONITORING THI'; thiPill.className='status-pill neutral'; }
   else { thiPill.textContent=sensorView.thi>=thiProfile.threshold ? 'THRESHOLD THI TERCAPAI' : 'DI BAWAH THRESHOLD THI'; thiPill.className='status-pill '+(sensorView.thi>=thiProfile.threshold ? 'waspada' : 'normal'); }
   for (const [id, name, online] of [['rightNode','Perangkat utama',sensorView.online],['leftNode','Sensor tambahan',sensorView.leftOnline]]){
     $(id).textContent = `${name} · ${online ? 'online' : 'belum terhubung'}`; $(id).classList.toggle('online', online);
   }
-  placeZones(avg, sensorView.complete);
+  placeZones(avg, SCSTelemetry.finite(avg));
   placeRuler('rulerRh', sensorView.humidityAvg, 20, 100, null, goodRH.length ? Math.min(...goodRH) : null, goodRH.length ? Math.max(...goodRH) : null);
   placeRuler('rulerThi', sensorView.thi, 60, 95, thiActive ? thiProfile.threshold : null, null, null);
   return avg;
@@ -271,18 +276,18 @@ function renderConditions(){
   $('condSynthetic').hidden = !synthetic;
   const view = sensorView, ready = fbConnected && hasAccess('monitor');
   const basis = appliedCfg.controlBasis, profile = profileOf(basis);
-  const value = basis === 'thi' ? view.thi : view.avg, complete = basis === 'thi' ? view.thiComplete : view.complete;
+  const value = basis === 'thi' ? view.thi : view.avg, available = SCSTelemetry.finite(value);
   const parts = [];
-  if (SCSTelemetry.finite(view.avg)) parts.push(`Suhu rata-rata ${view.avg.toFixed(1)} °C dari ${view.validCount}/6 titik DS`);
+  if (SCSTelemetry.finite(view.avg)) parts.push(`Suhu rata-rata ${view.avg.toFixed(1)} °C`);
   if (SCSTelemetry.finite(view.thi)) parts.push(`THI agregat ${view.thi.toFixed(1)}`);
   if (!ready || !view.online || !parts.length){
     setPill('condHeatPill', ready && telemetryResolved ? 'DATA TIDAK TERKINI' : 'MENUNGGU DATA', 'neutral');
     $('condHeatDetail').textContent = ready && telemetryResolved ? 'Tidak ada pembacaan sensor yang terkini. Paparan panas tidak dinilai dari nilai lama.' : 'Menunggu pembacaan sensor pertama.';
   } else {
-    const reached = controlLoaded && complete && SCSTelemetry.finite(value) && value >= profile.threshold;
-    const near = controlLoaded && complete && basis === 'temperature' && zoneOf(value, profile) === 'warn';
+    const reached = controlLoaded && available && value >= profile.threshold;
+    const near = controlLoaded && available && basis === 'temperature' && zoneOf(value, profile) === 'warn';
     if (!controlLoaded) setPill('condHeatPill', 'MONITORING', 'neutral');
-    else if (!complete) setPill('condHeatPill', 'DATA PARSIAL', 'neutral');
+    else if (!available) setPill('condHeatPill', 'MENUNGGU DATA', 'neutral');
     else if (reached) setPill('condHeatPill', 'THRESHOLD TERCAPAI', 'bahaya');
     else if (near) setPill('condHeatPill', 'MENDEKATI THRESHOLD', 'waspada');
     else setPill('condHeatPill', 'DI BAWAH THRESHOLD', 'normal');
@@ -422,8 +427,8 @@ function autoControl(avg){
   if (appliedCfg.mode==='auto' && sensorView.cycle.today>=appliedCfg.maxCyclesPerDay){ $('sprinklerReason').textContent='Batas mulai otomatis hari ini tercapai. Berganti profil atau mode tidak mengatur ulang kuota. Manual tidak termasuk batas otomatis.'; return; }
   if (appliedCfg.mode==='auto' && sensorView.cycle.phase==='cooldown'){ $('sprinklerReason').textContent='Menunggu cooldown yang dimulai sejak sprinkler mati, sesuai laporan perangkat.'; return; }
   if (appliedCfg.mode==='auto' && !sensorView.cycle.phase){ $('sprinklerReason').textContent='Fase siklus perangkat belum diketahui. Kelayakan mulai otomatis tidak dapat dipastikan.'; return; }
-  const complete=appliedCfg.controlBasis==='thi' ? sensorView.thiComplete : sensorView.complete;
-  if(appliedCfg.mode==='auto' && !complete){ $('sprinklerReason').textContent=`Otomatis ${basisName(appliedCfg)} diblokir: perlu ${appliedCfg.controlBasis==='thi' ? '6 DS + 4 DHT' : '6 DS'} valid/fresh.`; return; }
+  const available=appliedCfg.controlBasis==='thi' ? SCSTelemetry.finite(sensorView.thi) : SCSTelemetry.finite(sensorView.avg);
+  if(appliedCfg.mode==='auto' && !available){ $('sprinklerReason').textContent=`Otomatis ${basisName(appliedCfg)} diblokir: ${appliedCfg.controlBasis==='thi' ? 'belum ada suhu DS dan RH DHT terkini.' : 'belum ada suhu DS terkini.'}`; return; }
   if (appliedCfg.mode === 'manual'){
     $('sprinklerReason').textContent = 'Mode manual · status mengikuti laporan perangkat.';
   } else {
@@ -901,7 +906,7 @@ function syncButtons(){
   for(const id of ['inThreshold','rangeThreshold']){ $(id).min=thi ? 0 : -55; $(id).max=thi ? 120 : 125; $(id).value=CFG.threshold; }
   $('thresholdInputLabel').textContent=`Threshold semprot ${basisName(CFG)}${thi ? ' (indeks)' : ' (°C)'}`;
   $('scheduleTitle').textContent=`Jendela jadwal ${basisName(CFG)} (maks 6×)`;
-  $('controlBasisHint').textContent=`Profil ${basisName(CFG)} menyimpan threshold, durasi, cooldown, dan jadwal terpisah. Batas harian dipakai bersama kedua profil. ${thi ? 'THI memakai rata-rata 6 DS dan RH rata-rata 4 DHT.' : 'Kontrol suhu tidak memerlukan DHT.'} Simpan untuk menerapkan.`;
+  $('controlBasisHint').textContent=`Profil ${basisName(CFG)} menyimpan threshold, durasi, cooldown, dan jadwal terpisah. Batas harian dipakai bersama kedua profil. ${thi ? 'Kontrol THI memakai rata-rata suhu DS dan RH DHT yang terbaca.' : 'Kontrol suhu memakai rata-rata DS yang terbaca dan tidak memerlukan DHT.'} Simpan untuk menerapkan.`;
   $('inMaxDur').value = CFG.maxDuration / 60; $('inCooldown').value = CFG.cooldown / 60; $('inMaxCycles').value = CFG.maxCyclesPerDay;
   $('threshGroup').style.display = '';
   $('protectGroup').style.display = '';
@@ -950,7 +955,7 @@ function updateModeInfo(){
     el.textContent = 'Manual menyala sampai dimatikan, termasuk saat internet putus. Durasi, cooldown, dan batas harian otomatis tidak membatasi manual. Uji tanpa beban AC dahulu.';
     return;
   }
-  el.textContent=`Mulai saat ${basisName(cfg)} ≥ ${cfg.threshold.toFixed(1)}${basisUnit(cfg)} · ${cfg.autoSrc==='schedule' ? 'hanya dalam jadwal' : 'sepanjang waktu'}. Semprot ${cfg.maxDuration / 60} menit, cooldown ${cfg.cooldown / 60} menit sejak mati, maksimal ${cfg.maxCyclesPerDay} mulai otomatis per hari WIB. Data tidak lengkap: otomatis mati.`;
+  el.textContent=`Mulai saat ${basisName(cfg)} ≥ ${cfg.threshold.toFixed(1)}${basisUnit(cfg)} · ${cfg.autoSrc==='schedule' ? 'hanya dalam jadwal' : 'sepanjang waktu'}. Semprot ${cfg.maxDuration / 60} menit, cooldown ${cfg.cooldown / 60} menit sejak mati, maksimal ${cfg.maxCyclesPerDay} mulai otomatis per hari WIB. Tanpa pembacaan sensor: otomatis mati.`;
 }
 function updateSchedHint(){
   const el = $('schedHint'); if (!el) return;

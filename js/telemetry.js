@@ -57,9 +57,9 @@
     const backendCount = Number.isInteger(raw.validCount) ? raw.validCount : validCount;
     const avg = validCount && backendCount === validCount && temperature(raw.avg) ? raw.avg : average(s);
     const leftAge = finite(raw.leftAgeMs) ? raw.leftAgeMs + elapsed : null;
-    const humidityAvg=average(h), thiComplete=validCount===6 && humidityValidCount===4;
+    const humidityAvg=average(h), thiComplete=validCount===6 && humidityValidCount===4, thi=SCS.thiOf(avg,humidityAvg);
     const policyVersion=raw.controlPolicyVersion || 0;
-    return { s, h, d, avg, humidityAvg, thi:thiComplete ? SCS.thiOf(avg,humidityAvg) : null, thiComplete, validCount, humidityValidCount,
+    return { s, h, d, avg, humidityAvg, thi, thiComplete, validCount, humidityValidCount,
       controlPolicyVersion:policyVersion, controlBasis:raw.controlBasis === 'thi' ? 'thi' : 'temperature',
       cycle: cycleOf(raw, online, policyVersion),
       complete: validCount === 6, humidityComplete: humidityValidCount === 4,

@@ -81,7 +81,7 @@ Database/project tetap `smartcow-de25f`, device `cow-sprinkler-01`; hanya kanan 
 - Angka DS terakhir atau -127 masih bisa tersimpan saat invalid; **mask/usia** menentukan kelayakan. RH/DHT invalid diserialisasi null dan bisa hilang dari RTDB. Jangan anggap field hilang = nol.
 - **Nol DS valid:** FINAL tetap memperbarui latest/log/status, `avg` tidak ada. Rules baru mendukung kondisi ini tanpa suhu palsu, sehingga DHT/relay tetap dapat dipantau. Varian DS-only lama masih melewati latest/log saat semua DS invalid.
 - Dashboard baru membaca mask dan freshness; enam/empat kartu tidak hilang saat sensor putus. Data kedaluwarsa tidak ditandai LIVE dan status relay lama tidak dianggap status kini.
-- **THI agregat** dihitung dari rata-rata 6 DS (T °C) dan rata-rata 4 RH (%): `(1.8*T+32) - (0.55-0.0055*RH)*(1.8*T-26)`. Contoh 30 °C + 70%RH → **81,38**. `thi` hanya tersedia bila `thiComplete=true` (10 input valid/fresh). Tidak memakai suhu DHT, tidak memerlukan pairing per titik; ini pendekatan agregat, bukan THI lokal/diagnosis stres.
+- **THI agregat** dihitung dari rata-rata DS valid (T °C) dan rata-rata RH valid (%): `(1.8*T+32) - (0.55-0.0055*RH)*(1.8*T-26)`. Contoh 30 °C + 70%RH → **81,38**. `thi` tersedia bila minimal 1 DS dan 1 RH valid/fresh; `thiComplete=true` hanya bila kesepuluh input lengkap. Tidak memakai suhu DHT, tidak memerlukan pairing per titik; ini pendekatan agregat, bukan THI lokal/diagnosis stres.
 - Telemetry/status juga melaporkan `controlPolicyVersion=2` dan `controlBasis=temperature|thi` yang sedang diterapkan. Web menghitung ulang THI dengan freshness kanal, bukan menampilkan THI lama saat input hilang.
 
 Lokasi Firebase:
@@ -92,9 +92,9 @@ devices/cow-sprinkler-01/{telemetry/latest, telemetry/log, control, events, stat
 
 ## 5. Kontrol sprinkler
 
-- **Auto suhu:** wajib keenam DS valid/fresh. Kurang satu atau kiri stale → OFF. Tidak ada fallback kanan saja. DHT gagal tidak memblokir jika 6 DS lengkap.
+- **Auto suhu:** memakai rata-rata DS valid/fresh, minimal 1 DS. Tanpa DS valid → OFF. DHT gagal tidak memblokir.
 - Default threshold **30 °C**, hysteresis **1 °C**, maksimum nyala **120 detik**, cooldown **60 detik**. Setting berasal dari control Firebase.
-- **Auto THI:** wajib 6 DS + 4 RH valid/fresh. Kurang satu → OFF. Default contoh threshold **72**, hysteresis **2 poin THI**, durasi maksimum **120 detik**, cooldown **60 detik**. Angka THI perlu disesuaikan dengan protokol evaluasi kandang.
+- **Auto THI:** minimal 1 DS + 1 RH valid/fresh. Tanpa salah satunya → OFF. Default contoh threshold **72**, durasi semprot **120 detik**, cooldown **60 detik**. Angka THI perlu disesuaikan dengan protokol evaluasi kandang.
 - **Jadwal mengikuti dasar terpilih**: Suhu saja atau THI saja. Slot merupakan jendela waktu bertanggal WIB, membutuhkan NTP, dan boleh melintasi tengah malam. Di dalam slot relay tetap mengikuti threshold/hysteresis, kelengkapan input, maksimum durasi dan cooldown; di luar slot selalu OFF. Contoh THI 68, threshold 72, slot 14:00–14:10 → tetap OFF. Jika THI ≥72 relay boleh ON; berakhir paling lambat 14:10. Nilai tetap tinggi bisa memicu siklus baru setelah cooldown selama jendela aktif.
 - **Manual ON bertahan sampai OFF**, termasuk saat internet putus. Hanya manual yang melewati kelengkapan sensor, maksimum durasi dan cooldown otomatis.
 - Profil Suhu dan THI memiliki setting/jadwal terpisah. Control v2 memakai awalan `temp`/`thi` (mis. `tempThreshold`, `thiThreshold`, `tempSchN`, `thiSch1Date/Start/Dur`). Field legacy selalu profil suhu; THI 72 tidak pernah dikirim sebagai suhu 72 °C. Edit web tidak diterapkan sampai **Simpan Pengaturan**; pindah Manual/Otomatis langsung memakai profil terapan terakhir.

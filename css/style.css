@@ -366,6 +366,7 @@ h1, h2, h3, h4 { text-wrap: balance; }
 .s-state.warn { color: var(--warning-txt); background: var(--warning-bg); }
 .s-state.hot { color: var(--negative-txt); background: var(--negative-bg); }
 .s-state.off { color: var(--muted); background: var(--card2); }
+.s-state:empty { display: none; }
 .sensor-unavailable { border-style: dashed; }
 .sensor-unavailable .s-temp { color: var(--muted) !important; }
 .humidity-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }

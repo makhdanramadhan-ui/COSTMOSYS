@@ -8,7 +8,7 @@ Lokasi pengukuran suhu kandang. Sistem membaca enam titik dengan DS18B20; posisi
 
 ## Rata-rata kandang
 
-Rata-rata suhu dari titik yang valid dan masih baru. Kontrol otomatis berbasis suhu membutuhkan keenam titik dalam kondisi tersebut.
+Rata-rata suhu dari titik yang valid dan masih baru. Kontrol otomatis berbasis suhu berjalan selama minimal satu titik memenuhi kondisi tersebut.
 
 ## Kelembapan relatif
 

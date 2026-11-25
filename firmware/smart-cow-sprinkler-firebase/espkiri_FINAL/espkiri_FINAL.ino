@@ -1,4 +1,3 @@
-
 #include <Arduino.h>
 #include <WiFi.h>
 #include <DHT.h>
@@ -28,6 +27,7 @@ constexpr uint32_t PACKET_MAGIC = 0x53435732;
 constexpr uint8_t PACKET_VERSION = 3;
 constexpr uint8_t PACKET_SAMPLE = 1;
 constexpr uint8_t PACKET_ACK = 2;
+
 struct WirePacket {
   uint32_t magic;
   uint8_t version, type, validMask, humidityValidMask;
@@ -38,6 +38,7 @@ struct WirePacket {
   float dhtTemperature[2];
 };
 static_assert(sizeof(WirePacket) == 56, "Format paket harus sama di kedua ESP");
+
 struct DhtChannel {
   bool valid, haveSample;
   float humidity, temperature;
@@ -221,6 +222,7 @@ void stopWithError(const char *message) {
 
 void setup() {
   Serial.begin(115200);
+  Serial.println("COSTMOSYS ESP KIRI v3");
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);
   Serial.printf("MAC STA ESP KIRI: %s\n", WiFi.macAddress().c_str());
@@ -240,7 +242,7 @@ void setup() {
   peer.encrypt = false;
   if (esp_now_add_peer(&peer) != ESP_OK) stopWithError("Gagal memasangkan ESP kanan.");
   bootId = esp_random();
-  Serial.printf("ESP-NOW v3 kanal %u; tanpa login Wi-Fi/Firebase.\n", ESPNOW_CHANNEL);
+  Serial.printf("COSTMOSYS ESP-NOW v3 kanal %u; tanpa login Wi-Fi/Firebase.\n", ESPNOW_CHANNEL);
   beginHumidity();
   scanSensors();
   beginConversion();

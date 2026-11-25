@@ -72,13 +72,14 @@ test('aggregate THI uses six DS average and all four RH, ignoring companion DHT 
   const v=T.view(sample({d1:0,d2:10,d3:20,d4:40,thi:999}),now);
   assert.equal(v.thiComplete,true); assert.equal(v.thi,SCS.thiOf(32.5,75));
 });
-test('missing or stale DS/RH blocks THI instead of calculating from partial averages', () => {
+test('THI uses partial fresh averages, needs at least one DS and one RH, and drops stale snapshots', () => {
   for(const extra of [{validMask:31},{humidityValidMask:7},
-    {humidityAgeMs:[7000,100,100,100]},{temperatureAgeMs:[3000,100,100,100,100,100]},
-    {ts:now-16000,measuredTs:now-16000}]) {
+    {humidityAgeMs:[7000,100,100,100]},{temperatureAgeMs:[3000,100,100,100,100,100]}]) {
     const v=T.view(sample(extra),now);
-    assert.equal(v.thiComplete,false); assert.equal(v.thi,null);
+    assert.equal(v.thiComplete,false); assert.equal(v.thi,SCS.thiOf(v.avg,v.humidityAvg));
   }
+  for(const extra of [{validMask:0},{humidityValidMask:0},{ts:now-16000,measuredTs:now-16000}])
+    assert.equal(T.view(sample(extra),now).thi,null);
 });
 test('missing RH does not block temperature completeness', () => {
   const v=T.view(sample({humidityValidMask:0}),now);
