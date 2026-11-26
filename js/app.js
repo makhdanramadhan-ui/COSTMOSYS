@@ -29,22 +29,25 @@ const profileOf = basis => appliedCfg.profiles[basis];
 const isAppliedBasis = basis => controlLoaded && appliedCfg.controlBasis === basis;
 function markSettingsDirty(){ settingsDirty=true; saveCfg(); $('settingsStatus').textContent='Belum disimpan. Pilih Simpan pengaturan untuk menerapkan.'; }
 
-let themeFrame = null;
+let themeTarget = null;
 function curTheme(){ return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'; }
-function applyTheme(t){
-  cancelAnimationFrame(themeFrame);
-  const changed = curTheme() !== t;
-  document.documentElement.dataset.theme = t === 'light' ? 'light' : 'dark';
-  try { localStorage.setItem('scs_theme', curTheme()); } catch {}
-  const light = curTheme() === 'light';
+function setTheme(theme){
+  const root = document.documentElement, light = theme === 'light';
+  root.dataset.theme = theme;
+  try { localStorage.setItem('scs_theme', theme); } catch {}
   const b = $('themeBtn');
   if (b){ b.innerHTML = `<svg class="icon" aria-hidden="true"><use href="#i-${light ? 'moon' : 'sun'}"/></svg>`; b.title = light ? 'Gunakan tema gelap' : 'Gunakan tema terang'; b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', String(!light)); }
-  const end = performance.now() + (changed ? reducedMotion() ? 120 : 240 : 0);
-  function paint(now){
-    drawChart();
-    themeFrame = now < end ? requestAnimationFrame(paint) : null;
-  }
-  paint(performance.now());
+  drawChart();
+}
+function applyTheme(t, origin){
+  const theme = t === 'light' ? 'light' : 'dark', root = document.documentElement;
+  themeTarget = theme;
+  if (curTheme() === theme || !document.startViewTransition || reducedMotion()){ setTheme(theme); return; }
+  const r = origin?.getBoundingClientRect();
+  root.style.setProperty('--theme-x', r ? `${r.left + r.width / 2}px` : '50%');
+  root.style.setProperty('--theme-y', r ? `${r.top + r.height / 2}px` : '0px');
+  root.classList.add('theme-swap');
+  document.startViewTransition(() => setTheme(themeTarget)).finished.finally(() => { if (themeTarget === theme) root.classList.remove('theme-swap'); });
 }
 function chartTheme(){
   return {
@@ -1311,7 +1314,7 @@ function showPage(p){
   if (p === 'dash' && typeof drawChart === 'function') drawChart();
 }
 applyTheme(curTheme());
-$('themeBtn').onclick = ()=> applyTheme(curTheme() === 'light' ? 'dark' : 'light');
+$('themeBtn').onclick = (e)=> applyTheme((themeTarget ?? curTheme()) === 'light' ? 'dark' : 'light', e.currentTarget);
 $('menuBtn').addEventListener('click', ()=>{ if ($('sidebar').classList.contains('open')) closeSide(); else openSide(); });
 $('sideClose').addEventListener('click', (e) => { e.stopPropagation(); closeSide(); });
 $('sideOverlay').addEventListener('click', closeSide);

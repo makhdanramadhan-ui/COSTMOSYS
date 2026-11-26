@@ -18,7 +18,7 @@ const base = 'http://127.0.0.1:8766/?clock=fixed&burst=0';
     return { context, page, errors, external };
   }
   const ready = page => page.waitForFunction(() => document.getElementById('appShell').dataset.state === 'ready' && document.getElementById('connBadge').textContent === 'TERHUBUNG', null, { polling: 200, timeout: 15000 });
-  const settle = page => page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished.catch(() => {}))));
+  const settle = page => page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))));
   const text = (page, id) => page.locator('#' + id).textContent();
   const only = process.env.ONLY;
   if (!only) for (const [herd, pill, personPill] of [['empty', 'BELUM ADA UMPAN', 'BELUM ADA UMPAN'], ['error', 'UMPAN TIDAK TERBACA', 'UMPAN TIDAK TERBACA'], ['stale', 'UMPAN LAMA', 'UMPAN LAMA'], ['fresh', 'TERAMATI', 'ORANG TERDETEKSI']]) {
@@ -61,7 +61,7 @@ const base = 'http://127.0.0.1:8766/?clock=fixed&burst=0';
     await ready(page);
     assert.equal(await page.evaluate(() => appShell.inert), false);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-    for (let i = 0; i < 6; i++) await page.locator('#themeBtn').click({ force: true });
+    for (let i = 0; i < 6; i++) { await page.locator('#themeBtn').click({ force: true }); await page.waitForFunction(() => !document.documentElement.classList.contains('theme-swap')); }
     assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
     await page.locator('#menuBtn').click();
     await page.locator('.side-link[data-page=herd]').click();
