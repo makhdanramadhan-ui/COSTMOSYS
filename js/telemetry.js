@@ -10,7 +10,7 @@
     const good = values.filter(finite);
     return good.length ? good.reduce((a, b) => a + b, 0) / good.length : null;
   };
-  const ageAt = (ages, index, extra) => finite(ages?.[index]) && ages[index] >= 0 ? ages[index] + extra : null;
+  const ageAt = (ages, index) => finite(ages?.[index]) && ages[index] >= 0 ? ages[index] : null;
   const PHASES = ['idle', 'spraying', 'cooldown'];
   const SOURCES = ['threshold', 'schedule', 'manual'];
   function cycleOf(raw, online, policyVersion) {
@@ -37,7 +37,7 @@
     for (let i = 0; i < 6; i++) {
       const value = raw['t' + (i + 1)];
       const eligible = temperature(value) && (dsMask === null ? i < legacyCount : !!(dsMask & (1 << i)));
-      const sampleAge = ageAt(raw.temperatureAgeMs, i, elapsed);
+      const sampleAge = ageAt(raw.temperatureAgeMs, i);
       const fresh = online && eligible && (sampleAge === null || sampleAge < (i < 3 ? 3000 : 10000));
       s.push(fresh ? value : null);
       dsStates.push(fresh ? 'online' : ((!online && finite(raw.ts)) || eligible ? 'stale' : 'missing'));
@@ -45,7 +45,7 @@
     for (let i = 0; i < 4; i++) {
       const value = raw['h' + (i + 1)];
       const eligible = humidity(value) && !!(rhMask & (1 << i));
-      const sampleAge = ageAt(raw.humidityAgeMs, i, elapsed);
+      const sampleAge = ageAt(raw.humidityAgeMs, i);
       const fresh = online && eligible && (sampleAge === null || sampleAge < (i < 2 ? 7000 : 10000));
       h.push(fresh ? value : null);
       const companion = raw['d' + (i + 1)];
@@ -56,7 +56,7 @@
     const humidityValidCount = h.filter(finite).length;
     const backendCount = Number.isInteger(raw.validCount) ? raw.validCount : validCount;
     const avg = validCount && backendCount === validCount && temperature(raw.avg) ? raw.avg : average(s);
-    const leftAge = finite(raw.leftAgeMs) ? raw.leftAgeMs + elapsed : null;
+    const leftAge = finite(raw.leftAgeMs) ? raw.leftAgeMs : null;
     const humidityAvg=average(h), thiComplete=validCount===6 && humidityValidCount===4, thi=SCS.thiOf(avg,humidityAvg);
     const policyVersion=raw.controlPolicyVersion || 0;
     return { s, h, d, avg, humidityAvg, thi, thiComplete, validCount, humidityValidCount,

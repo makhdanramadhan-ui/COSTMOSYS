@@ -51,6 +51,12 @@ test('DS and DHT channel ages expire on their own schedules', () => {
   assert.equal(v.h[0],null); assert.equal(v.h[2],null); assert.equal(v.validCount,4);
   assert.equal(v.avg,(31+32+34+35)/4);
 });
+test('channels fresh at send time stay visible until the snapshot itself expires', () => {
+  const raw = sample({measuredTs: now - 2900, temperatureAgeMs: [996,996,996,500,500,500], humidityAgeMs: [6000,200,300,400], leftAgeMs: 9000});
+  const v = T.view(raw, now);
+  assert.equal(v.validCount, 6); assert.equal(v.humidityValidCount, 4); assert.equal(v.leftOnline, true);
+  assert.equal(T.view(raw, now - 2900 + 15000).validCount, 0);
+});
 test('partial legacy telemetry is accepted without inventing humidity', () => {
   const v = T.view({ts:now,n:3,t1:25,t2:26,t3:27,t4:-127,avg:26,ssr:0},now);
   assert.equal(v.legacy,true); assert.equal(v.validCount,3); assert.equal(v.avg,26);
