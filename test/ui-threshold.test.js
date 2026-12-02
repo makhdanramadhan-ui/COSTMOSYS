@@ -90,6 +90,21 @@ test('unloaded configuration hides both thresholds rather than displaying cached
   assert.equal(ui.$('thiStatus').textContent, 'MONITORING THI');
 });
 
+test('manual mode drops every threshold indicator even when the reading is above it', () => {
+  for (const basis of ['temperature', 'thi']) {
+    const ui = setup(basis);
+    ui.context.appliedCfg = C.normalize({ mode: 'manual', controlBasis: basis, profiles: { temperature: { threshold: 20 }, thi: { threshold: 60 } } });
+    ui.render();
+    assert.deepEqual(ui.wrappers.map(el => el.hidden), [true, true]);
+    assert.equal(ui.$('avgStatus').textContent, 'MONITORING SUHU');
+    assert.equal(ui.$('thiStatus').textContent, 'MONITORING THI');
+    assert.equal(ui.$('zoneTemp').dataset.zone, '');
+    assert.equal(ui.$('zoneTemp').dataset.state, 'off');
+    ui.$('chartMetric').value = basis; ui.draw();
+    assert.equal(ui.dashes.some(dash => dash.length > 0), false);
+  }
+});
+
 test('inactive partial temperature stays monitoring; stale data is never shown as current', () => {
   const ui = setup('thi');
   const partial = T.view({ ...ui.context.telemetry, validMask: 31, validCount: 5 });
@@ -132,7 +147,6 @@ test('temperature display bands use fixed approach width without changing policy
   ui.context.controlLoaded = false;
   ui.context.placeZones(31, true);
   assert.equal(ui.$('zoneTemp').dataset.state, 'off');
-  assert.equal(ui.$('zoneOkText').textContent, 'Belum aktif');
   const partial = T.view({ ...ui.context.telemetry, validMask: 31, validCount: 5 });
   Object.assign(ui.context, { controlLoaded: true, sensorView: partial, temps: partial.s, humidities: partial.h });
   ui.render();

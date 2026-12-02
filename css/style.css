@@ -296,7 +296,7 @@ h1, h2, h3, h4 { text-wrap: balance; }
 .zone-legend .zone-hot { border-color: var(--negative-txt); }
 .zone-legend .active b::after { content: ' · saat ini'; font-size: 11.5px; color: var(--muted); font-weight: 600; }
 .temperature-zones[data-state="off"] .zone-track > i:not(.ruler-mark), .temperature-zones[data-zone=""] .zone-track > i:not(.ruler-mark) { background: var(--line); opacity: 1; }
-.temperature-zones[data-state="off"] .zone-legend > div { border-color: var(--line); }
+.temperature-zones[data-state="off"] .zone-legend { display: none; }
 .temperature-zones .hint { font-size: 12.5px; line-height: 1.7; }
 .command-grid { grid-template-columns: 1.3fr 1fr; }
 .section-heading-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }

@@ -26,7 +26,8 @@ const basisUnit = cfg => cfg.controlBasis === 'thi' ? ' THI' : ' °C';
 const metricValue = (view,cfg) => cfg.controlBasis === 'thi' ? view.thi : view.avg;
 const firmwareReady = () => sensorView.online && SCSControl.canApplyV3(telemetry, window.SCSFirebase?.now() || Date.now());
 const profileOf = basis => appliedCfg.profiles[basis];
-const isAppliedBasis = basis => controlLoaded && appliedCfg.controlBasis === basis;
+const isManualMode = () => controlLoaded && appliedCfg.mode === 'manual';
+const isAppliedBasis = basis => controlLoaded && appliedCfg.mode === 'auto' && appliedCfg.controlBasis === basis;
 function markSettingsDirty(){ settingsDirty=true; saveCfg(); $('settingsStatus').textContent='Belum disimpan. Pilih Simpan pengaturan untuk menerapkan.'; }
 
 let themeTarget = null;
@@ -135,11 +136,13 @@ function placeZones(avg, complete){
     ok.style.width = at(low) + '%';
     warn.style.left = at(low) + '%'; warn.style.width = (at(profile.threshold) - at(low)) + '%';
     hot.style.left = at(profile.threshold) + '%'; hot.style.width = (100 - at(profile.threshold)) + '%';
+    for (const [id, text] of [['zoneOkText', `< ${f(low)} °C`], ['zoneWarnText', `${f(low)} ≤ T < ${f(profile.threshold)} °C`], ['zoneHotText', `≥ ${f(profile.threshold)} °C`]]) $(id).textContent = text;
   }
-  for (const [id, text] of [['zoneOkText', on ? `< ${f(low)} °C` : 'Belum aktif'], ['zoneWarnText', on ? `${f(low)} ≤ T < ${f(profile.threshold)} °C` : 'Belum aktif'], ['zoneHotText', on ? `≥ ${f(profile.threshold)} °C` : 'Belum aktif']]) $(id).textContent = text;
   $('zoneNote').textContent = on
     ? `Oranye menandai 1 °C sebelum threshold ${f(profile.threshold)} °C, hanya untuk tampilan. Warna bukan diagnosis sapi, batas mati, atau status sprinkler. Threshold hanya memulai siklus; durasi, cooldown, kuota, sensor, dan jadwal dijalankan perangkat.`
-    : 'Indikator threshold suhu belum aktif. Pilih dasar Suhu lalu simpan untuk melihat indikator. Pembacaan sensor tetap tersedia.';
+    : isManualMode()
+      ? 'Mode manual: threshold tidak dipakai dan sprinkler hanya mengikuti tombol. Pembacaan sensor tetap tersedia.'
+      : 'Indikator threshold suhu belum aktif. Pilih dasar Suhu lalu simpan untuk melihat indikator. Pembacaan sensor tetap tersedia.';
   for (const name of ['ok','warn','hot']) box.querySelector('.zone-legend .zone-' + name).classList.toggle('active', zone === name);
   mark.hidden = !zone;
   if (!mark.hidden) mark.style.left = at(avg) + '%';
@@ -222,6 +225,8 @@ function renderSensors(){
   hs.textContent = sensorView.humidityComplete ? '4 TITIK TERPANTAU' : goodRH.length ? '' : 'DATA BELUM TERSEDIA';
   hs.className = 'status-pill ' + (sensorView.humidityComplete ? 'normal' : 'neutral');
   $('thiValue').textContent=fmtValue(sensorView.thi);
+  $('thiInputTemp').textContent = SCSTelemetry.finite(avg) ? avg.toFixed(1)+'°C' : '—';
+  $('thiInputRh').textContent = SCSTelemetry.finite(sensorView.humidityAvg) ? sensorView.humidityAvg.toFixed(1)+'%' : '—';
   for (const id of ['avgTemp','avgHumidity','thiValue']) $(id).parentElement?.classList.toggle('no-data', $(id).textContent==='—');
   $('thiThresholdLabel').textContent=controlLoaded ? thiProfile.threshold.toFixed(1) : '—';
   $('thiSummary').textContent='THI agregat, bukan per titik';
@@ -290,11 +295,12 @@ function renderConditions(){
     const reached = controlLoaded && available && value >= profile.threshold;
     const near = controlLoaded && available && basis === 'temperature' && zoneOf(value, profile) === 'warn';
     if (!controlLoaded) setPill('condHeatPill', 'MONITORING', 'neutral');
+    else if (isManualMode()) setPill('condHeatPill', 'MODE MANUAL', 'neutral');
     else if (!available) setPill('condHeatPill', 'MENUNGGU DATA', 'neutral');
     else if (reached) setPill('condHeatPill', 'THRESHOLD TERCAPAI', 'bahaya');
     else if (near) setPill('condHeatPill', 'MENDEKATI THRESHOLD', 'waspada');
     else setPill('condHeatPill', 'DI BAWAH THRESHOLD', 'normal');
-    const limit = controlLoaded ? ` Threshold terapan ${basisName(appliedCfg)}: ${profile.threshold.toFixed(1)}${basisUnit(appliedCfg)}.` : ' Threshold belum dimuat.';
+    const limit = !controlLoaded ? ' Threshold belum dimuat.' : isManualMode() ? ' Mode manual: threshold tidak dipakai.' : ` Threshold terapan ${basisName(appliedCfg)}: ${profile.threshold.toFixed(1)}${basisUnit(appliedCfg)}.`;
     $('condHeatDetail').textContent = parts.join(' · ') + '.' + limit;
   }
   const spray = $('sprinklerText').textContent;
@@ -405,7 +411,9 @@ function renderSprinkler(){
   const cycle=sensorView.cycle;
   const known=cycle?.capable;
   const remain=known && Number.isInteger(cycle.remainSec) ? `${Math.floor(cycle.remainSec / 60)} menit ${cycle.remainSec % 60} detik` : 'belum diketahui';
-  $('cyclePhase').textContent=!known ? 'Status siklus belum diketahui.' : cycle.source==='manual' && cycle.phase==='spraying' ? 'Semprot manual · tanpa batas durasi otomatis.' : cycle.phase==='spraying' ? `Sedang menyemprot · sisa ${remain}.` : cycle.phase==='cooldown' ? `Cooldown sejak mati · sisa ${remain}.` : cycle.phase==='idle' ? 'Siklus sedang tidak menyemprot. Syarat mulai diperiksa perangkat.' : 'Fase siklus belum diketahui.';
+  const autoBlocked = !cycle?.ntpValid || !cycle?.day || Number.isInteger(cycle?.today) && cycle.today >= appliedCfg.maxCyclesPerDay;
+  const idleText = isManualMode() ? 'Mode manual · tidak ada mulai otomatis.' : autoBlocked ? 'Siklus sedang tidak menyemprot. Mulai otomatis sedang diblokir.' : 'Siklus sedang tidak menyemprot. Syarat mulai diperiksa perangkat.';
+  $('cyclePhase').textContent=!known ? 'Status siklus belum diketahui.' : cycle.source==='manual' && cycle.phase==='spraying' ? 'Semprot manual · tanpa batas durasi otomatis.' : cycle.phase==='spraying' ? `Sedang menyemprot · sisa ${remain}.` : cycle.phase==='cooldown' ? `Cooldown sejak mati · sisa ${remain}.${isManualMode() ? ' Tidak membatasi tombol manual.' : ''}` : cycle.phase==='idle' ? idleText : 'Fase siklus belum diketahui.';
   $('cycleQuota').textContent=!known || !controlLoaded || !Number.isInteger(cycle.today) ? 'Jumlah semprot otomatis belum diketahui.' : !cycle.ntpValid || !cycle.day ? `Waktu WIB perangkat belum tersedia. Catatan ${cycle.today} mulai otomatis; tidak ada mulai otomatis baru sampai waktu valid.` : `${cycle.today}/${appliedCfg.maxCyclesPerDay} mulai otomatis · ${cycle.day} WIB${cycle.today>=appliedCfg.maxCyclesPerDay ? ' · batas harian tercapai' : ''}. Kuota bersama profil Suhu dan THI.`;
   const box = $('sprinklerState');
   if (sensorView.ssr === null){

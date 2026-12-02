@@ -84,7 +84,7 @@ test('overview greets the signed-in account below the brand lockup and keeps the
 
 test('threshold summaries start hidden with no hard-coded default values', () => {
   assert.match(html, /<div data-threshold-basis="temperature" hidden>[^<]* <b id="thresholdLabel">—<\/b>/);
-  assert.match(html, /<div class="mini-stats" data-threshold-basis="thi" hidden><div>[^<]* <b id="thiThresholdLabel">—<\/b>/);
+  assert.match(html, /<div data-threshold-basis="thi" hidden>[^<]* <b id="thiThresholdLabel">—<\/b>/);
 });
 
 test('interface ships only the incumbent local illustration and no remote fonts, scripts or stylesheets', () => {
