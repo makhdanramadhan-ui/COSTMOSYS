@@ -545,8 +545,9 @@ td.cold { color: var(--positive-txt); }
 .confirm-box { width: min(400px, 100%); padding: 26px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); box-shadow: var(--pop); }
 .confirm-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; color: var(--warning-txt); background: var(--warning-bg); margin-bottom: 18px; }
 #confirmTitle { font-size: 19px; font-weight: 700; letter-spacing: -.015em; margin-bottom: 8px; }
-#confirmMsg { line-height: 1.7; }
-.confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+#confirmMsg { line-height: 1.7; white-space: pre-line; }
+.confirm-box:has(#confirmAlt:not([hidden])) { width: min(480px, 100%); }
+.confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 22px; }
 .side-overlay { position: fixed; inset: 0; z-index: 70; background: var(--scrim); opacity: 0; visibility: hidden; transition: opacity 260ms ease, visibility 0s 260ms; }
 .side-overlay.show { opacity: 1; visibility: visible; transition: opacity 260ms ease, visibility 0s; }
 
@@ -819,6 +820,7 @@ td.cold { color: var(--positive-txt); }
   .control-card #protectGroup .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .control-actions { gap: 16px; }
   .control-actions .btn { width: 100%; min-width: 0; }
+  .confirm-actions .btn { flex: 1 1 auto; }
   .toolbar { gap: 8px; }
   .app-footer { padding: 0 16px 22px; gap: 12px; }
   .app-footer > span > span { display: none; }

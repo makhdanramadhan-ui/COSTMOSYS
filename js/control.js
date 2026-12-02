@@ -6,6 +6,8 @@
   const POLICY_VERSION = 3;
   const MAX_COOLDOWN = 86400;
   const MAX_CYCLES = 100;
+  const RESET_DEFAULTS = Object.freeze({ temperature: 30, thi: 72, maxDuration: 600, cooldown: 7200, maxCyclesPerDay: 3 });
+  const NORMAL_RANGES = Object.freeze({ temperature: [25, 38], thi: [68, 84], maxDuration: [60, 1800], cooldown: [1800, MAX_COOLDOWN], maxCyclesPerDay: [1, 6] });
   const basisOf = c => c?.controlBasis === 'thi' ? 'thi' : 'temperature';
   const bounded = (v, min, max, fallback) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : fallback;
   function profile(raw = {}, basis = 'temperature') {
@@ -32,6 +34,19 @@
   function selectBasis(cfg, basis) {
     capture(cfg);
     return normalize({ ...cfg, controlBasis: basis });
+  }
+  function resetDefaults(cfg) {
+    const current = normalize(capture(cfg));
+    const profiles = {};
+    for (const basis of ['temperature', 'thi'])
+      profiles[basis] = { ...current.profiles[basis], threshold: RESET_DEFAULTS[basis], maxDuration: RESET_DEFAULTS.maxDuration, cooldown: RESET_DEFAULTS.cooldown };
+    return normalize({ ...current, maxCyclesPerDay: RESET_DEFAULTS.maxCyclesPerDay, profiles });
+  }
+  function unusualSettings(cfg) {
+    const basis = basisOf(cfg);
+    const checks = [['threshold', cfg.threshold, NORMAL_RANGES[basis]], ['maxDuration', cfg.maxDuration, NORMAL_RANGES.maxDuration],
+      ['cooldown', cfg.cooldown, NORMAL_RANGES.cooldown], ['maxCyclesPerDay', cfg.maxCyclesPerDay, NORMAL_RANGES.maxCyclesPerDay]];
+    return checks.filter(([, value, [min, max]]) => !(value >= min && value <= max)).map(([key, value, range]) => ({ key, value, range }));
   }
   function fromFirebase(raw = {}) {
     if (raw.controlPolicyVersion === 2 || raw.controlPolicyVersion === 3) {
@@ -69,5 +84,5 @@
     if (!Number.isFinite(nowMs)) return false;
     return nowMs - latest.ts <= 120000 && latest.ts - nowMs <= 5000;
   }
-  return {normalize,profile,capture,selectBasis,fromFirebase,toFirebase,basisOf,canApplyV3,POLICY_VERSION,MAX_COOLDOWN,MAX_CYCLES};
+  return {normalize,profile,capture,selectBasis,resetDefaults,unusualSettings,fromFirebase,toFirebase,basisOf,canApplyV3,POLICY_VERSION,MAX_COOLDOWN,MAX_CYCLES,RESET_DEFAULTS,NORMAL_RANGES};
 });

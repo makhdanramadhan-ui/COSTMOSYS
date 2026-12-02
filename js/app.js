@@ -25,10 +25,29 @@ const basisName = cfg => cfg.controlBasis === 'thi' ? 'THI' : 'Suhu';
 const basisUnit = cfg => cfg.controlBasis === 'thi' ? ' THI' : ' °C';
 const metricValue = (view,cfg) => cfg.controlBasis === 'thi' ? view.thi : view.avg;
 const firmwareReady = () => sensorView.online && SCSControl.canApplyV3(telemetry, window.SCSFirebase?.now() || Date.now());
+const canResetSettings = () => hasAccess('settings') && fbConnected && controlLoaded && transportConnected && firmwareReady() && !savingSettings;
 const profileOf = basis => appliedCfg.profiles[basis];
 const isManualMode = () => controlLoaded && appliedCfg.mode === 'manual';
 const isAppliedBasis = basis => controlLoaded && appliedCfg.mode === 'auto' && appliedCfg.controlBasis === basis;
 function markSettingsDirty(){ settingsDirty=true; saveCfg(); $('settingsStatus').textContent='Belum disimpan. Pilih Simpan pengaturan untuk menerapkan.'; }
+const RESET = SCSControl.RESET_DEFAULTS;
+const resetSummary = `Suhu ${RESET.temperature} °C, THI ${RESET.thi}, semprot ${RESET.maxDuration / 60} menit, cooldown ${RESET.cooldown / 60} menit, maksimal ${RESET.maxCyclesPerDay} kali per hari`;
+function unusualLines(cfg){
+  const minutes = seconds => +(seconds / 60).toFixed(1);
+  const fields = {
+    threshold: [`Threshold ${basisName(cfg)}`, value => +value.toFixed(1), basisUnit(cfg).trim()],
+    maxDuration: ['Durasi semprot', minutes, 'menit'],
+    cooldown: ['Cooldown', minutes, 'menit'],
+    maxCyclesPerDay: ['Maksimal semprot per hari', value => value, 'kali']
+  };
+  return SCSControl.unusualSettings(cfg).map(({ key, value, range: [min, max] }) => {
+    const [label, show, unit] = fields[key];
+    return `• ${label} ${show(value)} ${unit} (wajar ${show(min)}–${show(max)} ${unit})`;
+  });
+}
+function unusualMessage(lines, advice){
+  return `${lines.join('\n')}\n\nDisarankan reset ke default: ${resetSummary}. ${advice}`;
+}
 
 let themeTarget = null;
 function curTheme(){ return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'; }
@@ -257,7 +276,8 @@ function refreshTelemetry(){
   $('btnSaveCfg').disabled = !hasAccess('settings') || CFG.mode!=='auto' || !fbConnected || !controlLoaded || !transportConnected || !firmwareReady() || savingSettings;
   $('btnLogNow').disabled = !hasAccess('monitor') || !sensorView.online || !fbConnected;
   const locked = $('btnSaveCfg').disabled;
-  document.querySelectorAll('.control-card input, .control-card button:not(#btnSaveCfg)').forEach(el => { el.disabled = locked || el.id === 'btnAddSched' && schedSlots().length >= 6; });
+  document.querySelectorAll('.control-card input, .control-card button:not(#btnSaveCfg, #btnResetCfg)').forEach(el => { el.disabled = locked || el.id === 'btnAddSched' && schedSlots().length >= 6; });
+  $('btnResetCfg').disabled = !canResetSettings();
   renderConditions();
 }
 
@@ -560,10 +580,15 @@ $('btnClearEvents').onclick = async ()=>{
   }
 };
 let confirmRes = null, confirmReturnFocus = null;
-function askConfirm(title, msg){
+function askConfirm(title, msg, { yes = 'Ya, hapus', alt = '', tone = 'red' } = {}){
   confirmReturnFocus = document.activeElement;
   $('confirmTitle').textContent = title || 'Yakin?';
   $('confirmMsg').textContent = msg || '';
+  $('confirmYes').textContent = yes;
+  $('confirmYes').className = `btn ${tone}`;
+  $('confirmYes').hidden = !yes;
+  $('confirmAlt').textContent = alt;
+  $('confirmAlt').hidden = !alt;
   $('confirmOverlay').hidden = false;
   $('confirmNo').focus();
   return new Promise((res) => { confirmRes = res; });
@@ -911,6 +936,7 @@ function syncButtons(){
   $('basisTemperature').disabled=$('basisThi').disabled=locked;
   ['inThreshold','rangeThreshold','inMaxCycles','inMaxDur','inCooldown'].forEach((id)=>{ $(id).disabled = locked; });
   $('btnSaveCfg').disabled = locked || !firmwareReady();
+  $('btnResetCfg').disabled = !canResetSettings();
   $('btnSaveCfg').textContent = savingSettings ? 'Menyimpan pengaturan…' : !fbConnected ? 'Masuk untuk mengatur' : !controlLoaded ? 'Menunggu pengaturan perangkat' : locked ? 'Pengaturan terkunci' : 'Simpan pengaturan';
   $('btnSaveCfg').setAttribute('aria-busy', String(savingSettings));
   const thi=CFG.controlBasis==='thi';
@@ -931,6 +957,16 @@ async function setMode(mode){
     $('settingsStatus').textContent='Perangkat harus online dan mengonfirmasi firmware kebijakan 3 sebelum otomatis dapat diaktifkan.'; return;
   }
   const revision=accessRevision;
+  if (mode==='auto' && appliedCfg.mode!=='auto'){
+    const lines=unusualLines(appliedCfg);
+    if (lines.length){
+      const canReset=hasAccess('settings');
+      const advice=canReset ? 'Pilih Tetap pakai jika nilai ini memang disengaja.' : 'Akun ini tidak punya izin pengaturan; minta pengguna berizin untuk reset, atau pilih Tetap pakai jika nilai ini memang disengaja.';
+      const choice=await askConfirm('Pengaturan threshold tidak normal', unusualMessage(lines, advice), { yes: canReset ? 'Reset lalu otomatis' : '', alt: 'Tetap pakai', tone: 'blue' });
+      if (!choice || revision!==accessRevision) return;
+      if (choice===true){ fbPushControl(SCSControl.resetDefaults(SCSControl.normalize(appliedCfg)), { mode, event: `Pengaturan direset ke default (${resetSummary}) lalu mode otomatis diaktifkan` }); return; }
+    }
+  }
   try { await SCSFirebase.pushControl({mode}); if(revision!==accessRevision)return; CFG.mode=mode; saveCfg(); syncButtons(); }
   catch { if(revision===accessRevision)$('settingsStatus').textContent='Perubahan mode gagal dikirim.'; }
 }
@@ -938,20 +974,19 @@ $('btnAuto').onclick = ()=>setMode('auto');
 $('btnManual').onclick = ()=>setMode('manual');
 $('btnSprayOn').onclick = ()=> setSprinkler(true, 'tombol manual');
 $('btnSprayOff').onclick = ()=> setSprinkler(false, 'tombol manual');
-async function fbPushControl(){
+async function fbPushControl(submitted=SCSControl.normalize(SCSControl.capture(CFG)), { mode=null, event=null } = {}){
   if (!hasAccess('settings') || !fbConnected || !controlLoaded || !transportConnected || !firmwareReady() || !window.SCSFirebase){
     $('settingsStatus').textContent='Belum dikirim: izin, koneksi, dan konfirmasi firmware kebijakan 3 terbaru harus siap.'; return;
   }
-  const submitted=SCSControl.normalize(SCSControl.capture(CFG));
   const revision=accessRevision;
   savingSettings=true; syncButtons();
   try {
-    await SCSFirebase.pushControl(SCSAccess.settingsPayload(SCSControl.toFirebase(submitted)));
+    await SCSFirebase.pushControl({ ...SCSAccess.settingsPayload(SCSControl.toFirebase(submitted)), ...(mode ? { mode } : {}) });
     if(revision!==accessRevision)return;
-    submitted.mode=appliedCfg.mode;
+    submitted.mode=mode || appliedCfg.mode;
     appliedCfg=submitted; CFG=SCSControl.normalize(submitted); settingsDirty=false; saveCfg();
     $('settingsStatus').textContent=window.SCS_SYNTHETIC ? `Profil ${basisName(submitted)} diterapkan pada simulasi lokal. Tidak dikirim ke Firebase atau perangkat.` : `Profil ${basisName(submitted)} tersimpan. Menunggu laporan perangkat untuk memastikan penerapan.`;
-    pushEvent(`Pengaturan ${basisName(submitted)}: threshold ${submitted.threshold}${basisUnit(submitted)}, ${submitted.autoSrc==='schedule' ? 'dalam jadwal' : 'sepanjang waktu'}`);
+    pushEvent(event || `Pengaturan ${basisName(submitted)}: threshold ${submitted.threshold}${basisUnit(submitted)}, ${submitted.autoSrc==='schedule' ? 'dalam jadwal' : 'sepanjang waktu'}`);
   } catch {
     if(revision!==accessRevision)return;
     CFG=SCSControl.normalize(submitted); settingsDirty=true; saveCfg();
@@ -1165,13 +1200,25 @@ $('basisTemperature').onchange=()=>changeBasis('temperature');
 $('basisThi').onchange=()=>changeBasis('thi');
 $('srcThreshold').onchange = () => { readSettingsInputs(); CFG.autoSrc = 'threshold'; markSettingsDirty(); syncButtons(); };
 $('srcSchedule').onchange = () => { readSettingsInputs(); CFG.autoSrc = 'schedule'; markSettingsDirty(); syncButtons(); };
-$('btnSaveCfg').onclick = ()=>{
+$('btnSaveCfg').onclick = async ()=>{
   for (const id of ['inThreshold','inMaxDur','inCooldown','inMaxCycles']) if (!$(id).reportValidity()) return;
   CFG.autoSrc = $('srcSchedule').checked ? 'schedule' : 'threshold';
   readSettingsInputs();
   CFG.schedules = readSchedList();
   saveCfg(); syncButtons(); renderSensors(); drawChart();
+  const lines = unusualLines(CFG);
+  if (lines.length){
+    const choice = await askConfirm('Pengaturan threshold tidak normal', unusualMessage(lines, 'Pilih Tetap simpan jika nilai ini memang disengaja.'), { yes: 'Reset ke default', alt: 'Tetap simpan', tone: 'blue' });
+    if (!choice) return;
+    if (choice === true){ fbPushControl(SCSControl.resetDefaults(CFG), { event: `Pengaturan direset ke default (${resetSummary})` }); return; }
+  }
   fbPushControl();
+};
+$('btnResetCfg').onclick = async ()=>{
+  readSettingsInputs();
+  CFG.schedules = readSchedList();
+  const confirmed = await askConfirm('Reset pengaturan ke default?', `Threshold dan proteksi kedua profil menjadi: ${resetSummary}. Dasar kontrol, sumber otomatis, dan jadwal tidak berubah.`, { yes: 'Reset', tone: 'blue' });
+  if (confirmed) fbPushControl(SCSControl.resetDefaults(CFG), { event: `Pengaturan direset ke default (${resetSummary})` });
 };
 $('btnAddSched').onclick = ()=>{
   const cur = readSchedList(true);
@@ -1351,6 +1398,7 @@ function outsideSensorDialog(e){ const r=$('sensorDialog').getBoundingClientRect
 $('sensorDialog').addEventListener('pointerdown',e=>{ sensorBackdropDown=e.target===$('sensorDialog') && outsideSensorDialog(e); });
 $('sensorDialog').addEventListener('click',e=>{ if(sensorBackdropDown && e.target===$('sensorDialog') && outsideSensorDialog(e)) closeSensors(); sensorBackdropDown=false; });
 $('confirmYes').onclick = () => closeConfirm(true);
+$('confirmAlt').onclick = () => closeConfirm('alt');
 $('confirmNo').onclick = () => closeConfirm(false);
 $('confirmOverlay').addEventListener('pointerdown', (e) => { if (e.target === $('confirmOverlay')) closeConfirm(false); });
 document.querySelectorAll('.side-link').forEach((b) => { b.addEventListener('click', () => showPage(b.dataset.page)); });

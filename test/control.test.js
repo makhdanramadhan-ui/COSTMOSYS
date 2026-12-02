@@ -155,3 +155,23 @@ test('dated schedule crosses midnight and ends exactly at its bound', () => {
   assert.equal(SCS.anyScheduleActive(SCS.wibDateTimeMs('2026-11-13','00:04'),slots),true);
   assert.equal(SCS.anyScheduleActive(SCS.wibDateTimeMs('2026-11-13','00:05'),slots),false);
 });
+test('reset restores both profiles and the shared quota while keeping basis, mode, source and schedules', () => {
+  const cfg=C.normalize({mode:'manual',controlBasis:'thi',maxCyclesPerDay:41,profiles:{
+    temperature:{threshold:12,maxDuration:60,cooldown:0},
+    thi:{threshold:40,maxDuration:3600,cooldown:30,autoSrc:'schedule',schedules:[{date:'2026-12-04',start:'10:00',dur:15}]}}});
+  const reset=C.resetDefaults(cfg);
+  assert.equal(reset.mode,'manual'); assert.equal(reset.controlBasis,'thi'); assert.equal(reset.maxCyclesPerDay,3);
+  assert.deepEqual([reset.profiles.temperature.threshold,reset.profiles.temperature.maxDuration,reset.profiles.temperature.cooldown],[30,600,7200]);
+  assert.deepEqual([reset.threshold,reset.maxDuration,reset.cooldown],[72,600,7200]);
+  assert.equal(reset.autoSrc,'schedule'); assert.equal(reset.schedules[0].start,'10:00');
+  assert.deepEqual(C.unusualSettings(reset),[]);
+  assert.deepEqual(C.unusualSettings(C.selectBasis(reset,'temperature')),[]);
+});
+test('unusual settings flag the active profile values outside their normal range, bounds inclusive', () => {
+  const odd=C.normalize({controlBasis:'temperature',maxCyclesPerDay:41,profiles:{temperature:{threshold:12,maxDuration:600,cooldown:7200},thi:{threshold:30}}});
+  assert.deepEqual(C.unusualSettings(odd).map(i=>[i.key,i.value]),[['threshold',12],['maxCyclesPerDay',41]]);
+  const edge=C.normalize({controlBasis:'thi',maxCyclesPerDay:6,profiles:{thi:{threshold:84,maxDuration:1800,cooldown:1800}}});
+  assert.deepEqual(C.unusualSettings(edge),[]);
+  const thi=C.normalize({controlBasis:'thi',profiles:{temperature:{threshold:12},thi:{threshold:85,maxDuration:1801,cooldown:1799}}});
+  assert.deepEqual(C.unusualSettings(thi).map(i=>i.key),['threshold','maxDuration','cooldown']);
+});

@@ -10,7 +10,7 @@
   <script>
   try { document.documentElement.dataset.theme = localStorage.getItem('scs_theme') === 'dark' ? 'dark' : 'light'; } catch {}
   </script>
-  <link rel="stylesheet" href="css/style.css?v=58" />
+  <link rel="stylesheet" href="css/style.css?v=59" />
 </head>
 <body>
 <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -150,7 +150,7 @@
 
       <section class="settings-section" data-page="dash" aria-label="Konfigurasi sprinkler">
         <article class="card control-card" aria-labelledby="controlTitle" data-permission="settings">
-          <div class="card-head"><div><h2 id="controlTitle">Pengaturan kontrol otomatis</h2><p class="hint">Perubahan berlaku setelah disimpan.</p></div></div>
+          <div class="card-head"><div><h2 id="controlTitle">Pengaturan kontrol otomatis</h2><p class="hint">Perubahan berlaku setelah disimpan.</p></div><button id="btnResetCfg" class="btn small"><svg class="icon" aria-hidden="true"><use href="#i-history"/></svg> Reset ke default</button></div>
           <div id="firmwareNotice" class="notice" role="status" hidden>Pengaturan hanya dapat diubah setelah perangkat mengirim konfirmasi firmware kebijakan 3 yang terbaru.</div>
           <div id="settingsStatus" class="settings-status" role="status" aria-live="polite"></div>
           <div class="control-layout">
@@ -252,12 +252,12 @@
 
   <dialog id="deleteUserDialog" class="delete-user-dialog" aria-labelledby="deleteUserTitle" aria-describedby="deleteUserDescription"><form method="dialog"><div class="delete-dialog-heading"><span class="admin-panel-icon"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg></span><h2 id="deleteUserTitle">Hapus akses akun?</h2></div><p id="deleteUserTarget" class="delete-user-target"></p><p id="deleteUserDescription">Akun akan hilang dari daftar COSTMOSYS dan seluruh akses kandang dicabut. Identitas Firebase Auth tetap ada; hapus lewat Firebase Console jika ingin menghapus permanen atau memakai email ini kembali.</p><p class="delete-user-note">Tindakan ini tidak mematikan sprinkler yang sedang menyala.</p><div class="delete-user-buttons"><button id="cancelDeleteUser" class="btn" value="cancel" autofocus>Batal</button><button id="confirmDeleteUser" class="btn red" value="delete">Hapus akses</button></div></form></dialog>
 
-  <div id="confirmOverlay" class="confirm-overlay" hidden><div class="confirm-box" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMsg"><div id="confirmTitle">Yakin?</div><div id="confirmMsg" class="hint"></div><div class="confirm-actions"><button id="confirmNo" class="btn">Batal</button><button id="confirmYes" class="btn red">Ya, hapus</button></div></div></div>
+  <div id="confirmOverlay" class="confirm-overlay" hidden><div class="confirm-box" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMsg"><div id="confirmTitle">Yakin?</div><div id="confirmMsg" class="hint"></div><div class="confirm-actions"><button id="confirmNo" class="btn">Batal</button><button id="confirmAlt" class="btn" hidden></button><button id="confirmYes" class="btn red">Ya, hapus</button></div></div></div>
 </div>
 
 <script src="js/core.js?v=42"></script>
 <script src="js/access.js?v=44"></script>
-<script src="js/control.js?v=42"></script>
+<script src="js/control.js?v=43"></script>
 <script src="js/telemetry.js?v=44"></script>
 <script src="js/herd.js?v=1"></script>
 <script src="js/config.js?v=42"></script>
@@ -276,7 +276,7 @@ window.addEventListener('error', function (e) {
 }, true);
 </script>
 <script type="module" src="js/firebase.js?v=45"></script>
-<script src="js/app.js?v=50"></script>
+<script src="js/app.js?v=51"></script>
 <script src="js/admin.js?v=47"></script>
 </body>
 </html>

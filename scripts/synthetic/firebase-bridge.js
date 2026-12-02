@@ -21,11 +21,12 @@
   let clockOffset=0, frozenClock=query.get('clock')==='fixed' ? Date.parse('2026-11-14T03:30:00Z') : null;
   const runtime={ day:null, today:0, phase:'idle', source:null, start:0, stop:0, duration:0, cooldown:0 };
   let latest=null;
-  const control = { mode: scenario === 'manual' ? 'manual' : 'auto', manualSsr: 'off' };
+  const control = { mode: scenario === 'manual' || scenario === 'unusual' ? 'manual' : 'auto', manualSsr: 'off' };
   let settings = SCSControl.toFirebase(SCSControl.normalize({
     controlBasis: scenario === 'thi' ? 'thi' : 'temperature',
+    maxCyclesPerDay: scenario === 'unusual' ? 41 : 3,
     profiles: {
-      temperature: { threshold: 30, maxDuration: 600, cooldown: 7200 },
+      temperature: { threshold: scenario === 'unusual' ? 12 : 30, maxDuration: 600, cooldown: 7200 },
       thi: { threshold: 78, maxDuration: 600, cooldown: 7200 }
     }
   }));
