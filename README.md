@@ -20,6 +20,14 @@ Dua ESP32 membagi pembacaan enam DS18B20 dan empat DHT22. ESP kiri mengirim hasi
 
 Arsitektur ini memisahkan antarmuka pengguna dari keputusan relay. Browser tidak menjalankan timer otomatis atau mengirim perintah OFF atas nama perangkat. Setelah konfigurasi diterima, ESP kanan dapat melanjutkan kontrol lokal ketika internet terputus, selama persyaratan sensor dan waktu masih terpenuhi.
 
+### Animasi arsitektur kandang
+
+Animasi 3D berikut menggambarkan tata letak kandang sapi perah dan alur kerja sistem: sensor yang diikat di tiang, komunikasi ESP-NOW antar-casing, toren dan pompa yang dikendalikan ESP kanan melalui SSR, sprinkler saat THI melewati threshold, deteksi postur dari CCTV pada PC kandang, sinkronisasi ke Firebase, dan tampilan dashboard. Model kandang adalah ilustrasi dan angka sensor pada panel dashboard adalah data simulasi; klip kamera pada adegan **Aktivitas Sapi** adalah rekaman asli deteksi YOLO26n.
+
+[![Cuplikan animasi 3D arsitektur kandang COSTMOSYS](docs/media/arsitektur-3d-preview.gif)](docs/media/arsitektur-3d.mp4)
+
+Berkas terkait: [video MP4 lengkap (87 detik, 19,35 MiB, tanpa audio)](docs/media/arsitektur-3d.mp4) dan [tangkapan poster PNG](docs/media/arsitektur-3d-poster.png).
+
 ## Keputusan teknis
 
 ### Pembacaan yang bisa dipercaya
