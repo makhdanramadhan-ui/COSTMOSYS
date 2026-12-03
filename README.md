@@ -26,7 +26,7 @@ Animasi 3D berikut menggambarkan tata letak kandang sapi perah dan alur kerja si
 
 [![Cuplikan animasi 3D arsitektur kandang COSTMOSYS](docs/media/arsitektur-3d-preview.gif)](docs/media/arsitektur-3d.mp4)
 
-Berkas terkait: [video MP4 lengkap (87 detik, 19,35 MiB, tanpa audio)](docs/media/arsitektur-3d.mp4) dan [tangkapan poster PNG](docs/media/arsitektur-3d-poster.png).
+Berkas terkait: [video MP4 lengkap (87 detik, 720p, 6,20 MiB, tanpa audio)](docs/media/arsitektur-3d.mp4) dan [tangkapan poster PNG](docs/media/arsitektur-3d-poster.png).
 
 ## Keputusan teknis
 
