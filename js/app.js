@@ -375,6 +375,47 @@ function herdZoneCard(name, zone){
   }
   return card;
 }
+const formatShortHm = ts => new Date(ts).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hour12: false }).replace(/\./g, ':');
+let herdExportDirty = false, exportingHerd = false;
+function setHerdExportStatus(msg, kind = ''){
+  const el = $('herdExportStatus'); if (!el) return;
+  el.textContent = msg || '';
+  if (kind) el.dataset.kind = kind; else delete el.dataset.kind;
+}
+function syncHerdExportControls(){
+  const from = $('herdExportFrom'), to = $('herdExportTo'), wrap = $('herdExportToWrap');
+  const isRange = $('herdExportRange')?.checked;
+  if (wrap) wrap.hidden = !isRange;
+  if ($('herdExportFromLabel')) $('herdExportFromLabel').textContent = isRange ? 'Dari tanggal' : 'Tanggal (WIB)';
+  const fallbackDay = selectedHerdDay || herdView?.latest?.day || SCS.wibDateStr();
+  if (from && (!from.value || !herdExportDirty)) from.value = fallbackDay;
+  if (to && (!to.value || !herdExportDirty)) to.value = fallbackDay;
+  if ($('btnExportHerd')) $('btnExportHerd').disabled = !fbConnected || !hasAccess('monitor') || exportingHerd;
+}
+function renderHerdPerson(state){
+  const countEl = $('herdPersonCount'), detailEl = $('herdPersonDetail');
+  if (!countEl || !detailEl) return;
+  const wrap = countEl.parentElement;
+  const setNeutral = (pill, detail) => {
+    countEl.textContent = '—';
+    wrap?.classList.add('no-data');
+    setPill('herdPersonPill', pill, 'neutral');
+    detailEl.textContent = detail;
+  };
+  if (state === 'checking'){ setNeutral('MEMERIKSA UMPAN', 'Memeriksa umpan pengamatan…'); return; }
+  if (state === 'error'){ setNeutral('UMPAN TIDAK TERBACA', 'Umpan pengamatan tidak dapat dibaca. Tidak ada data yang ditampilkan.'); return; }
+  const lw = herdView.latestWindow;
+  if (state === 'empty' || !lw){ setNeutral('BELUM ADA UMPAN', 'Belum ada jendela pengamatan dari kamera.'); return; }
+  if (!lw.countData){ setNeutral('BELUM ADA DATA HITUNGAN', 'Rekaman terbaru belum memuat data hitungan orang.'); return; }
+  if (lw.ageMs > SCSHerd.PERSON_STALE_AFTER_MS || lw.ageMs < -600000){
+    setNeutral('TIDAK TERBARU', `Jendela terakhir berakhir ${formatStamp(lw.endTs)} (${formatAge(lw.ageMs)}). Nilai lama tidak ditampilkan sebagai kondisi terkini.`);
+    return;
+  }
+  countEl.textContent = String(Math.round(lw.countData.personMax));
+  wrap?.classList.remove('no-data');
+  setPill('herdPersonPill', 'TERKINI', 'normal');
+  detailEl.textContent = `Rata-rata ${NUM_ID.format(lw.countData.personMean)} orang · Jendela ${formatShortHm(lw.startTs)}–${formatShortHm(lw.endTs)} WIB (${formatAge(lw.ageMs)}).`;
+}
 function renderHerd(){
   herdView = herdFailed ? SCSHerd.view(null) : SCSHerd.view(herdDays, window.SCSFirebase?.now() || Date.now());
   $('herdSynthetic').hidden = !window.SCS_SYNTHETIC;
@@ -394,12 +435,18 @@ function renderHerd(){
   zones.replaceChildren();
   meta.replaceChildren();
   document.querySelectorAll('.herd-quality').forEach(n => n.remove());
-  if (!live){ select.replaceChildren(); selectedHerdDay = null; return; }
+  if (!live){
+    select.replaceChildren(); selectedHerdDay = null;
+    renderHerdPerson(state); syncHerdExportControls();
+    return;
+  }
   const days = herdView.days.filter(d => Object.keys(d.zones).length).slice().reverse();
   if (!days.some(d => d.day === selectedHerdDay)) selectedHerdDay = herdView.latest.day;
   if (!days.some(d => d.day === selectedHerdDay) && days.length) selectedHerdDay = days[0].day;
   select.replaceChildren(...days.map(d => { const o = document.createElement('option'); o.value = d.day; o.textContent = `${d.day} · ${d.segments} rekaman`; return o; }));
   select.value = selectedHerdDay;
+  renderHerdPerson(state);
+  syncHerdExportControls();
   const day = days.find(d => d.day === selectedHerdDay);
   const add = (label, value) => { const s = document.createElement('span'); s.append(label + ' '); const b = document.createElement('b'); b.textContent = value; s.append(b); meta.append(s); };
   add('Terakhir diproses', `${formatStamp(herdView.latest.windowEndTs)} · ${formatAge(herdView.latest.ageMs)}`);
@@ -418,6 +465,43 @@ function renderHerd(){
   if (day) for (const name of Object.keys(day.zones).sort()) zones.append(herdZoneCard(name, day.zones[name]));
 }
 $('herdDay').onchange = e => { selectedHerdDay = e.target.value; renderHerd(); };
+$('herdExportSingle').onchange = () => { setHerdExportStatus(''); syncHerdExportControls(); };
+$('herdExportRange').onchange = () => { setHerdExportStatus(''); syncHerdExportControls(); };
+$('herdExportFrom').oninput = () => { herdExportDirty = true; setHerdExportStatus(''); };
+$('herdExportTo').oninput = () => { herdExportDirty = true; setHerdExportStatus(''); };
+$('btnExportHerd').onclick = async () => {
+  if (!fbConnected || !hasAccess('monitor') || !window.SCSFirebase?.readHerdDaysRange || exportingHerd) return;
+  const fromDay = $('herdExportFrom').value;
+  const toDay = $('herdExportRange').checked ? $('herdExportTo').value : fromDay;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fromDay) || !/^\d{4}-\d{2}-\d{2}$/.test(toDay)){
+    setHerdExportStatus('Pilih tanggal WIB yang valid.', 'err'); return;
+  }
+  if (fromDay > toDay){
+    setHerdExportStatus('Tanggal awal harus sama atau sebelum tanggal akhir.', 'err'); return;
+  }
+  const dates = SCSHerd.listDays(fromDay, toDay);
+  if (!dates){
+    setHerdExportStatus(`Rentang tanggal maksimal ${SCSHerd.MAX_EXPORT_DAYS} hari.`, 'err'); return;
+  }
+  exportingHerd = true; syncHerdExportControls();
+  setHerdExportStatus('Mengunduh data aktivitas…');
+  try {
+    const daysByDate = await SCSFirebase.readHerdDaysRange(dates);
+    const rows = SCSHerd.summarizeBlocks(daysByDate, fromDay, toDay);
+    const csv = SCSHerd.toCsv(rows);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = `costmosys-aktivitas-sapi_${fromDay}_${toDay}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    const withData = rows.filter(r => r.hasData).length;
+    setHerdExportStatus(`CSV siap (${rows.length} blok 6 jam, ${withData} blok berisi data).`);
+  } catch {
+    setHerdExportStatus('Gagal membaca data aktivitas dari Firebase.', 'err');
+  } finally {
+    exportingHerd = false; syncHerdExportControls();
+  }
+};
 document.querySelector('.cond-link').addEventListener('click', () => showPage('herd'));
 setInterval(() => { renderHerd(); renderConditions(); }, 30000);
 
@@ -1333,12 +1417,14 @@ function applyAccessView(){
     let permitted=true;
     if(n.id==='accessNotice')permitted=!loading&&!monitor;
     else if(n.dataset.page==='admin')permitted=admin;
-    else if(n.matches('.summary-grid,.command-grid,.insights-grid,.cond-section,.settings-section') || ['log','event','herd'].includes(n.dataset.page))permitted=loading||monitor;
+    else if(n.matches('.summary-grid,.command-grid,.insights-grid,.cond-section,.live-cam-section,.settings-section') || ['log','event','herd'].includes(n.dataset.page))permitted=loading||monitor;
     n.hidden=!permitted || (!!n.dataset.page&&n.dataset.page!==selectedPage);
     n.style.display=n.hidden?'none':'';
   });
   document.querySelectorAll('.side-link').forEach(b=>{b.classList.toggle('active',b.dataset.page===selectedPage);if(b.dataset.page===selectedPage)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
   if(fbConnected){document.title=`${PAGE_TITLES[selectedPage]} — COSTMOSYS`;$('pageBreadcrumb').textContent=PAGE_TITLES[selectedPage];}
+  syncHerdExportControls();
+  liveCamController?.sync();
 }
 function showPage(p){
   closeSensors(false);
@@ -1402,6 +1488,57 @@ $('confirmAlt').onclick = () => closeConfirm('alt');
 $('confirmNo').onclick = () => closeConfirm(false);
 $('confirmOverlay').addEventListener('pointerdown', (e) => { if (e.target === $('confirmOverlay')) closeConfirm(false); });
 document.querySelectorAll('.side-link').forEach((b) => { b.addEventListener('click', () => showPage(b.dataset.page)); });
+const formatLiveTime = ts => new Date(ts).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).replace(/\./g, ':') + ' WIB';
+function renderLiveCam(state){
+  $('liveCamSynthetic').hidden = !window.SCS_SYNTHETIC;
+  setPill('liveCamPill', state.pillText, state.pillKind);
+  $('liveCamStage').dataset.state = state.streamLoaded ? 'live' : state.mode;
+  const img = $('liveCamImg');
+  if (state.streamUrl){
+    img.hidden = false;
+    if (img.getAttribute('src') !== state.streamUrl) img.setAttribute('src', state.streamUrl);
+  } else {
+    img.hidden = true;
+    if (img.hasAttribute('src')) img.removeAttribute('src');
+  }
+  $('liveCamFallbackTitle').textContent = state.mode === 'busy'
+    ? 'Penonton penuh'
+    : state.mode === 'paused'
+      ? 'Kamera live dijeda'
+      : state.mode === 'connecting'
+        ? 'Menghubungkan kamera live…'
+        : 'Kamera live tidak tersedia';
+  $('liveCamFallbackDetail').textContent = state.mode === 'busy'
+    ? 'Batas penonton bersamaan telah tercapai. Mencoba lagi secara otomatis.'
+    : state.mode === 'unavailable' || state.mode === 'error' || state.mode === 'disconnected' || state.mode === 'unauthorized'
+      ? 'Layanan kamera kandang belum terjangkau saat ini.'
+      : state.message || '';
+  const allowed = Boolean(fbConnected && hasAccess('monitor'));
+  const toggleBtn = $('btnLiveCamToggle');
+  toggleBtn.disabled = !allowed;
+  toggleBtn.textContent = state.paused ? 'Lanjutkan' : 'Jeda';
+  toggleBtn.setAttribute('aria-pressed', String(state.paused));
+  $('btnLiveCamRetry').disabled = !allowed;
+  const parts = SCSLiveCamera.formatStatusParts(state.status, formatLiveTime);
+  $('liveCamConnText').textContent = parts.connText;
+  $('liveCamCounts').textContent = parts.countsText;
+  $('liveCamFps').textContent = parts.fpsText;
+  $('liveCamUpdated').textContent = parts.updatedText;
+}
+var liveCamController = SCSLiveCamera.createController({
+  baseUrl: () => window.SCS_SYNTHETIC?.liveBaseUrl ?? LIVE_CAMERA_BASE_URL,
+  getToken: forceRefresh => window.SCSFirebase?.getIdToken ? window.SCSFirebase.getIdToken(forceRefresh) : Promise.resolve(null),
+  isSignedIn: () => Boolean(fbConnected && hasAccess('monitor')),
+  isPanelVisible: () => selectedPage === 'herd' && !$('liveCamSection').hidden,
+  isDocumentVisible: () => document.visibilityState !== 'hidden',
+  onState: renderLiveCam
+});
+$('liveCamImg').addEventListener('load', () => liveCamController.onStreamLoad());
+$('liveCamImg').addEventListener('error', () => liveCamController.onStreamError());
+$('btnLiveCamToggle').addEventListener('click', () => liveCamController.setPaused(!liveCamController.isPaused()));
+$('btnLiveCamRetry').addEventListener('click', () => liveCamController.retry());
+document.addEventListener('visibilitychange', () => liveCamController.sync());
+window.addEventListener('pagehide', () => liveCamController.destroy());
 history=[]; logs=[]; events=[];
 buildGrid(6); buildHumidityGrid(); buildLogHead(6); syncButtons(); renderSensors(); renderLogs(); renderEvents(); drawChart(); renderSprinkler(); renderHerd(); renderConditions();
 try { showPage(localStorage.getItem('scs_page') || 'dash'); } catch { showPage('dash'); }

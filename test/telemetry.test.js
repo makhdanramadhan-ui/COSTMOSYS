@@ -126,3 +126,27 @@ test('post-reboot cooldown keeps persisted day/quota and a new WIB day surfaces 
   assert.equal(nextDay.cycle.day,'2026-11-15'); assert.equal(nextDay.cycle.today,0);
   assert.equal(nextDay.cycle.phase,'idle'); assert.equal(nextDay.cycle.cooldownUntilTs,null);
 });
+test('online packet stays valid across 2s upload cadence without flickering null before 15s snapshot timeout', () => {
+  const pkt = sample({
+    ts: now + 426,
+    measuredTs: now,
+    validMask: 6, validCount: 2,
+    t1: -127, t2: 25.25, t3: 25.6875, t4: -127, t5: -127, t6: -127, avg: 25.46875,
+    temperatureAgeMs: [1000, 1000, 1000],
+    humidityValidMask: 3, h1: 100, h2: 100, h3: null, h4: null,
+    d1: 25.6, d2: 25.9, d3: null, d4: null,
+    humidityAgeMs: [1480, 1475],
+    leftOnline: false, leftAgeMs: null
+  });
+  for (const dt of [500, 2011, 3500, 12010, 14999]) {
+    const v = T.view(pkt, now + dt);
+    assert.equal(v.online, true, `expected online at +${dt}ms`);
+    assert.equal(v.validCount, 2, `expected validCount=2 at +${dt}ms`);
+    assert.equal(v.avg, 25.46875, `expected avg preserved at +${dt}ms`);
+    assert.equal(v.humidityAvg, 100, `expected humidityAvg preserved at +${dt}ms`);
+  }
+  const expired = T.view(pkt, now + 15000);
+  assert.equal(expired.online, false);
+  assert.equal(expired.validCount, 0);
+  assert.equal(expired.avg, null);
+});

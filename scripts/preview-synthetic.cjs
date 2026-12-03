@@ -3,8 +3,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const assets = new Set(['index.html', 'css/style.css', 'assets/farm-scene.svg', 'js/core.js', 'js/control.js', 'js/telemetry.js', 'js/herd.js', 'js/config.js',
-  'js/firebase-public.js', 'js/app.js', 'js/access.js', 'js/admin.js']);
+  'js/live-camera.js', 'js/firebase-public.js', 'js/app.js', 'js/access.js', 'js/admin.js']);
 const bridge = path.join(__dirname, 'synthetic', 'firebase-bridge.js');
+const liveFrames = [1, 2].map(n => fs.readFileSync(path.join(__dirname, 'synthetic', `live-frame-${n}.jpg`)));
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml' };
 const csp = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 const marker = `
@@ -27,10 +28,61 @@ form.parentNode.insertBefore(hint,form.nextSibling);})();
 `;
 const server = http.createServer((req, res) => {
   if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405); res.end(); return; }
-  let asset;
-  try { asset = new URL(req.url, 'http://localhost').pathname.slice(1) || 'index.html'; }
+  let reqUrl, asset;
+  try { reqUrl = new URL(req.url, 'http://localhost'); asset = reqUrl.pathname.slice(1) || 'index.html'; }
   catch { res.writeHead(400); res.end(); return; }
-  const delay = asset === 'js/firebase.js' ? Math.max(0, Math.min(20000, Number(new URL(req.headers.referer || 'http://localhost/').searchParams.get('sdkDelay')) || 0)) : 0;
+  const refererParams = (() => { try { return new URL(req.headers.referer || 'http://localhost/').searchParams; } catch { return new URLSearchParams(); } })();
+  if (asset === 'live/status.json' || asset === 'live/stream.mjpg') {
+    const token = reqUrl.searchParams.get('token');
+    const liveMode = refererParams.get('live') || 'ok';
+    const jsonHeaders = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+    if (liveMode === 'offline') { req.socket.destroy(); return; }
+    if (!token || liveMode === '401') { res.writeHead(401, jsonHeaders); res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ error: 'unauthorized' })); return; }
+    if (liveMode === '503') { res.writeHead(503, jsonHeaders); res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ error: 'busy' })); return; }
+    if (asset === 'live/status.json') {
+      const connected = liveMode !== 'disconnected';
+      const now = Date.now();
+      const payload = {
+        ok: true,
+        fps: connected ? 4.5 : 0,
+        analysedFps: connected ? 1.0 : 0,
+        counts: connected ? { cow_standing: 3, cow_lying: 2, person: 1 } : { cow_standing: 0, cow_lying: 0, person: 0 },
+        cameraConnected: connected,
+        lastFrameTs: connected ? now : now - 30000,
+        lastFirebaseWrite: { status: 200, ts: now - 15000 }
+      };
+      res.writeHead(200, jsonHeaders);
+      res.end(req.method === 'HEAD' ? undefined : JSON.stringify(payload));
+      return;
+    }
+    if (liveMode === 'disconnected') {
+      res.writeHead(503, jsonHeaders);
+      res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ error: 'camera_disconnected' }));
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': 'multipart/x-mixed-replace; boundary=frame',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff'
+    });
+    if (req.method === 'HEAD') { res.end(); return; }
+    let frameIndex = 0;
+    const sendFrame = () => {
+      if (res.destroyed || res.writableEnded) return;
+      const buf = liveFrames[frameIndex % liveFrames.length];
+      frameIndex++;
+      res.write(`--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${buf.length}\r\n\r\n`);
+      res.write(buf);
+      res.write('\r\n');
+    };
+    sendFrame();
+    const timer = setInterval(sendFrame, 250);
+    const stop = () => clearInterval(timer);
+    req.on('close', stop);
+    res.on('close', stop);
+    return;
+  }
+  const delay = asset === 'js/firebase.js' ? Math.max(0, Math.min(20000, Number(refererParams.get('sdkDelay')) || 0)) : 0;
   const headers = type => ({ 'Content-Type': `${type}; charset=utf-8`, 'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': csp });
   let file;

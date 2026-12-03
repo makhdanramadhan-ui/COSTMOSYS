@@ -10,7 +10,7 @@
   <script>
   try { document.documentElement.dataset.theme = localStorage.getItem('scs_theme') === 'dark' ? 'dark' : 'light'; } catch {}
   </script>
-  <link rel="stylesheet" href="css/style.css?v=59" />
+  <link rel="stylesheet" href="css/style.css?v=60" />
 </head>
 <body>
 <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -198,13 +198,78 @@
       <section data-page="event" hidden><div class="card event-card"><div class="card-head"><div><h2>Aktivitas sprinkler</h2><p class="hint">Catatan perangkat dan pengelola, diurutkan dari yang terbaru.</p></div><button id="btnClearEvents" class="btn red small">Hapus lokal</button></div><ul id="eventList" class="events"><li class="hint">Belum ada aktivitas.</li></ul></div></section>
 
       <section class="page-heading" data-page="herd" hidden><div><h1>Aktivitas Sapi</h1><p>Durasi postur yang teramati per zona kamera, dengan cakupan pengamatan.</p></div><span class="page-tag"><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg> Pengamatan, bukan 24 jam penuh</span></section>
-      <section class="card herd-status" data-page="herd" aria-labelledby="herdStatusTitle" hidden>
-        <h2 id="herdStatusTitle">Status umpan pengamatan</h2>
-        <div id="herdPill" class="status-pill neutral">MEMERIKSA UMPAN</div><span id="herdSynthetic" class="synthetic-label" hidden>DATA SINTETIS · bukan pembacaan kandang</span>
-        <p id="herdMessage" class="hint">Memeriksa umpan aktivitas…</p>
-        <div id="herdMeta" class="herd-meta" hidden></div>
-        <div id="herdControls" class="herd-controls" hidden><label for="herdDay">Tanggal (WIB)</label><select id="herdDay" aria-describedby="herdMessage"></select></div>
-        <p class="herd-caveat">Zona kamera dapat saling tumpang tindih dan satu zona dapat memuat beberapa sapi. Durasi zona bukan jam berdiri atau berbaring satu sapi, tidak dijumlahkan antar zona, dan tidak diekstrapolasi ke 24 jam. Bagian yang tidak teramati tetap ditampilkan sebagai tidak teramati, bukan postur tebakan. Ini bukan penilaian stres atau kesehatan.</p>
+      <section id="liveCamSection" class="live-cam-section" data-page="herd" aria-labelledby="liveCamTitle" hidden>
+        <article class="card live-cam-card">
+          <div class="card-head live-cam-head">
+            <div class="panel-title">
+              <span class="metric-icon cool"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></span>
+              <div>
+                <h2 id="liveCamTitle">Kamera live</h2>
+                <p class="hint">Umpan video kandang dengan deteksi YOLO secara langsung.</p>
+                <span id="liveCamSynthetic" class="synthetic-label" hidden>DATA SINTETIS · simulasi kamera</span>
+              </div>
+            </div>
+            <div class="live-cam-actions">
+              <span id="liveCamPill" class="status-pill neutral">TIDAK AKTIF</span>
+              <button id="btnLiveCamToggle" class="btn small" type="button" aria-pressed="false">Jeda</button>
+              <button id="btnLiveCamRetry" class="btn small" type="button">Muat ulang</button>
+            </div>
+          </div>
+          <div id="liveCamStage" class="live-cam-stage" data-state="idle">
+            <img id="liveCamImg" class="live-cam-img" alt="Tangkapan langsung kamera kandang dengan deteksi sapi dan orang" hidden />
+            <div id="liveCamFallback" class="live-cam-fallback" role="status" aria-live="polite">
+              <svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg>
+              <b id="liveCamFallbackTitle">Kamera live tidak tersedia</b>
+              <span id="liveCamFallbackDetail" class="hint">Masuk untuk melihat umpan kamera kandang.</span>
+            </div>
+          </div>
+          <div id="liveCamStatusLine" class="live-cam-status">
+            <span id="liveCamConnText">Kamera tidak terhubung</span>
+            <span id="liveCamCounts"></span>
+            <span id="liveCamFps"></span>
+            <span id="liveCamUpdated"></span>
+          </div>
+          <p class="hint live-cam-note">Stream otomatis berhenti saat tab tidak aktif atau panel disembunyikan untuk menghemat unggahan kandang.</p>
+        </article>
+      </section>
+      <section class="grid herd-summary-grid" data-page="herd" hidden>
+        <article class="card herd-status" aria-labelledby="herdStatusTitle">
+          <h2 id="herdStatusTitle">Status umpan pengamatan</h2>
+          <div id="herdPill" class="status-pill neutral">MEMERIKSA UMPAN</div><span id="herdSynthetic" class="synthetic-label" hidden>DATA SINTETIS · bukan pembacaan kandang</span>
+          <p id="herdMessage" class="hint">Memeriksa umpan aktivitas…</p>
+          <div id="herdMeta" class="herd-meta" hidden></div>
+          <div id="herdControls" class="herd-controls" hidden><label for="herdDay">Tanggal (WIB)</label><select id="herdDay" aria-describedby="herdMessage"></select></div>
+          <div id="herdExport" class="herd-export" aria-labelledby="herdExportTitle">
+            <h3 id="herdExportTitle">Ekspor CSV 6 jam (WIB)</h3>
+            <div class="herd-export-mode" role="radiogroup" aria-label="Mode tanggal ekspor">
+              <label class="herd-mode-choice"><input id="herdExportSingle" type="radio" name="herdExportMode" value="single" checked /><span>Satu tanggal</span></label>
+              <label class="herd-mode-choice"><input id="herdExportRange" type="radio" name="herdExportMode" value="range" /><span>Rentang tanggal</span></label>
+            </div>
+            <div class="herd-export-dates">
+              <label for="herdExportFrom"><span id="herdExportFromLabel">Tanggal (WIB)</span><input id="herdExportFrom" type="date" /></label>
+              <label id="herdExportToWrap" for="herdExportTo" hidden><span>Sampai tanggal</span><input id="herdExportTo" type="date" /></label>
+            </div>
+            <div class="herd-export-actions">
+              <button id="btnExportHerd" class="btn green small" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg> Ekspor CSV</button>
+              <p class="hint herd-export-note">Nilai hanya berasal dari durasi kamera yang benar-benar diproses dan tidak diekstrapolasi ke 6 jam.</p>
+            </div>
+            <p id="herdExportStatus" class="hint herd-export-status" role="status" aria-live="polite"></p>
+          </div>
+          <p class="herd-caveat">Zona kamera dapat saling tumpang tindih dan satu zona dapat memuat beberapa sapi. Durasi zona bukan jam berdiri atau berbaring satu sapi, tidak dijumlahkan antar zona, dan tidak diekstrapolasi ke 24 jam. Bagian yang tidak teramati tetap ditampilkan sebagai tidak teramati, bukan postur tebakan. Ini bukan penilaian stres atau kesehatan.</p>
+        </article>
+        <article id="herdPersonCard" class="card herd-person-card" aria-labelledby="herdPersonTitle">
+          <div class="metric-heading">
+            <span class="metric-icon cool"><svg class="icon" aria-hidden="true"><use href="#i-person"/></svg></span>
+            <div>
+              <h2 id="herdPersonTitle">Orang di kandang</h2>
+              <span class="metric-source">Jendela pengamatan terbaru</span>
+            </div>
+          </div>
+          <div class="avg-value no-data"><span id="herdPersonCount">—</span><span class="unit">orang</span></div>
+          <div id="herdPersonPill" class="status-pill neutral">MEMERIKSA UMPAN</div>
+          <p id="herdPersonDetail" class="cond-detail">Memeriksa umpan pengamatan…</p>
+          <p class="cond-note">Tidak ada deteksi orang bukan bukti tidak ada orang. Jendela lebih lama dari 3 menit ditandai tidak terbaru.</p>
+        </article>
       </section>
       <section id="herdZones" class="grid herd-zones" data-page="herd" aria-label="Durasi per zona" hidden></section>
 
@@ -259,8 +324,9 @@
 <script src="js/access.js?v=44"></script>
 <script src="js/control.js?v=43"></script>
 <script src="js/telemetry.js?v=44"></script>
-<script src="js/herd.js?v=1"></script>
-<script src="js/config.js?v=42"></script>
+<script src="js/herd.js?v=3"></script>
+<script src="js/config.js?v=43"></script>
+<script src="js/live-camera.js?v=1"></script>
 <script src="js/firebase-public.js?v=42"></script>
 <script>
 window.addEventListener('error', function (e) {
@@ -275,8 +341,8 @@ window.addEventListener('error', function (e) {
   }
 }, true);
 </script>
-<script type="module" src="js/firebase.js?v=45"></script>
-<script src="js/app.js?v=51"></script>
+<script type="module" src="js/firebase.js?v=47"></script>
+<script src="js/app.js?v=52"></script>
 <script src="js/admin.js?v=47"></script>
 </body>
 </html>

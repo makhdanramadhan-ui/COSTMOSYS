@@ -344,8 +344,44 @@ h1, h2, h3, h4 { text-wrap: balance; }
 .cond-link { align-self: flex-start; }
 .synthetic-label { display: inline-block; margin-top: 4px; padding: 3px 8px; border: 1.5px solid #6f4a05; border-radius: 6px; background: #f3e2b4; color: #6f4a05; font-size: 11.5px; font-weight: 700; letter-spacing: .05em; }
 
-.herd-status { display: grid; gap: 10px; }
+.live-cam-card { display: grid; gap: 16px; padding: 24px 0; overflow: hidden; }
+.live-cam-head, .live-cam-status, .live-cam-note { padding-inline: 24px; }
+.live-cam-head { align-items: center; margin-bottom: 0; }
+.live-cam-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.live-cam-stage { position: relative; width: 100%; aspect-ratio: 16 / 9; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--card2); overflow: hidden; display: block; }
+.live-cam-stage[data-state="live"] { background: #0e131b; }
+.live-cam-img { width: 100%; height: auto; object-fit: contain; display: block; opacity: 0; transition: opacity var(--feedback) ease; }
+.live-cam-stage[data-state="live"] .live-cam-img { opacity: 1; }
+.live-cam-fallback { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; padding: 20px; text-align: center; color: var(--txt); }
+.live-cam-fallback .icon { width: 28px; height: 28px; color: var(--muted); }
+.live-cam-fallback b { font-size: 16px; font-weight: 700; }
+.live-cam-fallback .hint { margin: 0; max-width: 48ch; }
+.live-cam-stage[data-state="live"] .live-cam-fallback { display: none; }
+.live-cam-status { display: flex; flex-wrap: wrap; gap: 6px 16px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.live-cam-status > span:empty { display: none; }
+.live-cam-status > span:first-child { color: var(--txt); font-weight: 650; }
+.live-cam-note { margin: 0 !important; font-size: 12.5px; }
+
+.herd-summary-grid { grid-template-columns: minmax(0, 1.55fr) minmax(260px, 1fr); gap: 24px; align-items: start; }
+.herd-status { display: grid; gap: 12px; }
 .herd-status h2 { font-size: 18px; }
+.herd-person-card { display: flex; flex-direction: column; gap: 12px; --metric-color: var(--cool-txt); }
+.herd-person-card .avg-value { margin: 8px 0 2px; }
+.herd-person-card .cond-detail { margin: 0; }
+.herd-export { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card2); }
+.herd-export h3 { margin: 0; font-size: 15px; font-weight: 700; }
+.herd-export-mode { display: flex; flex-wrap: wrap; gap: 8px; }
+.herd-mode-choice { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-size: 14px; font-weight: 600; cursor: pointer; }
+.herd-mode-choice:has(input:checked) { border-color: var(--blue); background: var(--cool-bg); }
+.herd-mode-choice input { width: 16px; height: 16px; margin: 0; }
+.herd-export-dates { display: flex; flex-wrap: wrap; gap: 12px; }
+.herd-export-dates label { display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; font-weight: 600; color: var(--txt); min-width: 0; flex: 1 1 160px; }
+.herd-export-dates input[type="date"] { min-height: 44px; border: 1px solid var(--muted); border-radius: 8px; background: var(--field); color: var(--txt); padding: 8px 10px; font-size: 14px; width: 100%; min-width: 0; }
+.herd-export-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.herd-export-note { margin: 0 !important; font-size: 12.5px; flex: 1 1 220px; }
+.herd-export-status { margin: 0 !important; font-size: 13px; }
+.herd-export-status:empty { display: none; }
+.herd-export-status[data-kind="err"] { color: var(--negative-txt); font-weight: 600; }
 .herd-meta { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .herd-meta b { color: var(--txt); font-weight: 650; }
 .herd-caveat { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--card2); font-size: 13.5px; line-height: 1.7; color: var(--muted); max-width: 80ch; }
@@ -770,6 +806,7 @@ td.cold { color: var(--positive-txt); }
   .hero-art { height: 72px; }
   .summary-grid { gap: 20px; }
   .command-grid { grid-template-columns: 1fr; gap: 20px; }
+  .herd-summary-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .cond-grid { grid-template-columns: minmax(0, 1fr); }
   .section-title { align-items: flex-start; flex-wrap: wrap; }
   .humidity-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -807,6 +844,9 @@ td.cold { color: var(--positive-txt); }
   .avg-value { font-size: 50px; margin: 18px 0 12px; }
   .sprinkler-status-row { flex-direction: row; flex-wrap: wrap; }
   .card { padding: 20px; }
+  .live-cam-section { margin-inline: -16px; }
+  .live-cam-card { padding: 18px 0; border-inline: 0; border-radius: 0; }
+  .live-cam-head, .live-cam-status, .live-cam-note { padding-inline: 16px; }
   .section-title h3 { font-size: 22px; }
   .grid-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .sensor { padding: 14px 12px; }
@@ -845,6 +885,8 @@ td.cold { color: var(--positive-txt); }
 @media (max-width: 360px) {
   .topbar { padding: 8px 12px; }
   .container { padding-left: 12px; padding-right: 12px; }
+  .live-cam-section { margin-inline: -12px; }
+  .live-cam-head, .live-cam-status, .live-cam-note { padding-inline: 12px; }
   .page-heading h1 { font-size: 25px; }
   .control-card #protectGroup .form-grid { grid-template-columns: 1fr; }
   .grid-6, .humidity-grid { grid-template-columns: 1fr; }
@@ -1011,7 +1053,7 @@ button.btn, a.btn { transition: color 260ms ease, background-color 260ms ease, b
 
 @media (forced-colors: active) {
   .card, .icon-button, .btn, .mode-switch, .sensor, .input-wrap, .src-card, .badge, .status-pill, .sprinkler { border: 1px solid ButtonText; }
-  .mode-btn.active, .src-card:has(input:checked), .side-link.active { outline: 2px solid Highlight; outline-offset: -3px; }
+  .mode-btn.active, .src-card:has(input:checked), .side-link.active, .herd-mode-choice:has(input:checked) { outline: 2px solid Highlight; outline-offset: -3px; }
   .user-row, .permission-choice, .user-avatar, .admin-count, .admin-panel-icon { border: 1px solid ButtonText; }
   .permission-choice:has(input:checked) { outline: 1px solid Highlight; }
   .permission-choice input, .access-toggle input { appearance: auto; }
@@ -1019,6 +1061,7 @@ button.btn, a.btn { transition: color 260ms ease, background-color 260ms ease, b
   .account-role-switch input:checked + span { outline: 2px solid Highlight; }
   .ruler-mark, .ruler-span, .coverage-bar i { background: Highlight; forced-color-adjust: none; }
   .ruler-thr, .threshold-key { border-color: CanvasText; }
+  .live-cam-stage { border-color: ButtonText; }
   :focus-visible { outline: 3px solid Highlight; }
 }
 @media (prefers-reduced-motion: reduce) {

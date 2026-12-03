@@ -1,5 +1,5 @@
 import {initializeApp,getApps,deleteApp} from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js';
-import {getDatabase,ref,onValue,update,set,remove,push,query,orderByChild,limitToLast,serverTimestamp} from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-database.js';
+import {getDatabase,ref,get,onValue,update,set,remove,push,query,orderByChild,limitToLast,serverTimestamp} from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-database.js';
 import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut,initializeAuth,inMemoryPersistence,createUserWithEmailAndPassword,deleteUser} from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 
 let db,auth,callbacks={},unsubs=[],accessUnsub=null,timeOffset=0,access=null,generation=0,latestTelemetry=null;
@@ -59,6 +59,7 @@ async function connect(handlers){
   },error=>callbacks.onAuthError?.(error));
 }
 async function login(email,password){if(!auth)throw new Error('Firebase belum siap.');return signInWithEmailAndPassword(auth,email,password);}
+async function getIdToken(forceRefresh=false){if(!auth?.currentUser)return null;return auth.currentUser.getIdToken(!!forceRefresh);}
 function now(){return Date.now()+timeOffset;}
 function pushControl(obj){
   for(const key of Object.keys(obj))need(key==='mode'||key==='manualSsr'?'operate':'settings');
@@ -105,4 +106,14 @@ async function removeUserAccess(uid){
   need('admin');if(uid===auth.currentUser.uid)throw new Error('Akun sendiri tidak dapat dihapus.');
   return remove(ref(db,`access/${uid}`));
 }
-window.SCSFirebase={connect,login,logout:()=>signOut(auth),pushControl,pushOverride,pushEvent,subscribeUsers,saveUser,createUser,removeUserAccess,now};
+async function readHerdDaysRange(dates){
+  need('monitor');
+  const list=Array.isArray(dates)?dates.slice(0,31):[];
+  const out={};
+  await Promise.all(list.map(async day=>{
+    const snap=await get(ref(db,`${base()}/herd/days/${day}`));
+    if(snap.exists())out[day]=snap.val();
+  }));
+  return out;
+}
+window.SCSFirebase={connect,login,logout:()=>signOut(auth),getIdToken,readHerdDaysRange,pushControl,pushOverride,pushEvent,subscribeUsers,saveUser,createUser,removeUserAccess,now};

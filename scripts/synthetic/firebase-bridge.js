@@ -112,19 +112,37 @@
   }
   function herdSegment(startTs, windowS, zones, extra) {
     const offset = 7, local = new Date(startTs + offset * 3600e3).toISOString().slice(0, 19) + '.000+07:00';
-    return { schemaVersion: 1, video: 'sintetis.mp4', windowStartTs: startTs, windowEndTs: startTs + windowS * 1000, startLocal: local, tzOffsetH: offset,
+    const seg = { schemaVersion: 1, video: 'sintetis.mp4', windowStartTs: startTs, windowEndTs: startTs + windowS * 1000, startLocal: local, tzOffsetH: offset,
       windowS, samples: Math.round(windowS / 2), everyS: 2, maxGapS: 6, ts: startTs + windowS * 1000 + 1000, boundary: 'exact',
       person: { presentS: null, framesWithPerson: 4, samplesTotal: Math.round(windowS / 2) }, zones };
+    if (!extra?.omitCounts) {
+      seg.counts = extra?.counts || {
+        cow_standing: { mean: 7.4, max: 9 },
+        cow_lying: { mean: 0.6, max: 1 },
+        person: { mean: 0.3, max: 2 }
+      };
+      seg.cowSeconds = extra?.cowSeconds || { standing: 2368.0, lying: 192.0 };
+      seg.personSeconds = extra?.personSeconds ?? 96.0;
+      seg.countsVersion = 1;
+    }
+    return seg;
   }
   function herdDays() {
     const herd = query.get('herd') || 'empty';
     if (herd === 'error') return null;
     if (herd === 'empty') return {};
-    const t = nowMs(), end = herd === 'stale' ? t - 40 * 3600e3 : t - 5 * 60e3, startTs = end - 600e3;
+    const t = nowMs(), end = herd === 'stale' ? t - 40 * 3600e3 : t - 60e3, startTs = end - 600e3;
     const day = new Date(startTs + 7 * 3600e3).toISOString().slice(0, 10);
+    const prevStart = startTs - 86400e3;
+    const prevDay = new Date(prevStart + 7 * 3600e3).toISOString().slice(0, 10);
     const zone = (standing, lying, mixed, partial, unobserved, gap) => ({ durationsS: { standing, lying, mixed, partial, unobserved, gap }, unobservedReasons: { terhalang: unobserved } });
-    return { [day]: { 'sintetis__00000000': herdSegment(startTs, 600, {
-      R1_near: zone(180, 120, 20, 60, 160, 60), R2_mid: zone(90, 40, 10, 100, 300, 60), R3_far: zone(0, 0, 0, 30, 510, 60) }) } };
+    const omitCounts = herd === 'legacy';
+    return {
+      [prevDay]: { 'sintetis_prev__00000000': herdSegment(prevStart, 600, {
+        R1_near: zone(150, 90, 20, 80, 200, 60) }, { omitCounts }) },
+      [day]: { 'sintetis__00000000': herdSegment(startTs, 600, {
+        R1_near: zone(180, 120, 20, 60, 160, 60), R2_mid: zone(90, 40, 10, 100, 300, 60), R3_far: zone(0, 0, 0, 30, 510, 60) }, { omitCounts }) }
+    };
   }
   function emitHerd(generationId) {
     if (generationId !== generation || !user || !can('monitor')) return;
@@ -227,8 +245,24 @@
     directory.delete(uid);
     emitUsers();
   }
-  window.SCSFirebase = { connect, login, logout, pushControl, pushOverride, pushEvent, subscribeUsers, saveUser, createUser, removeUserAccess, now: nowMs };
-  window.SCS_SYNTHETIC = { scenario, accounts: Object.keys(accounts), advance(seconds){
+  function b64Url(str){
+    const raw=typeof btoa==='function'?btoa(unescape(encodeURIComponent(str))):Buffer.from(str,'utf8').toString('base64');
+    return raw.replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  }
+  async function getIdToken(){
+    if(!user)return null;
+    const exp=Math.floor(nowMs()/1000)+3600;
+    return `${b64Url(JSON.stringify({alg:'none',typ:'JWT'}))}.${b64Url(JSON.stringify({sub:user.uid,exp}))}.synthetic`;
+  }
+  async function readHerdDaysRange(dates) {
+    need('monitor');
+    const all = herdDays() || {};
+    const out = {};
+    for (const d of (dates || [])) if (all[d]) out[d] = all[d];
+    return out;
+  }
+  window.SCSFirebase = { connect, login, logout, getIdToken, readHerdDaysRange, pushControl, pushOverride, pushEvent, subscribeUsers, saveUser, createUser, removeUserAccess, now: nowMs };
+  window.SCS_SYNTHETIC = { scenario, liveBaseUrl: '', accounts: Object.keys(accounts), advance(seconds){
     if(!Number.isFinite(seconds)||seconds<0||seconds>86400)throw new Error('Rentang waktu sintetis tidak valid.');
     if(frozenClock!==null)frozenClock+=seconds*1000;else clockOffset+=seconds*1000;
     emitTelemetry(generation);return latest;
