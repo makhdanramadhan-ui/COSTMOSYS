@@ -303,6 +303,60 @@ function renderConditions(){
   const synthetic = !!window.SCS_SYNTHETIC;
   $('condSynthetic').hidden = !synthetic;
   const view = sensorView, ready = fbConnected && hasAccess('monitor');
+  const now = window.SCSFirebase?.now() || Date.now();
+  const hv = herdFailed ? SCSHerd.view(null) : SCSHerd.view(herdDays, now);
+  const state = herdState(), day = latestHerdDay();
+  const thiThreshold = ready && controlLoaded ? appliedCfg.profiles.thi.threshold : null;
+  const stress = SCSHerd.evaluateCowStress({
+    thi: view.thi,
+    thiValid: view.thiValid,
+    online: ready && view.online,
+    thiThreshold,
+    herdDays: herdFailed ? null : herdDays,
+    now
+  });
+  setPill('condLevelPill', stress.pill, stress.tone);
+  const levelEl = $('condLevelValue');
+  levelEl.textContent = stress.label;
+  levelEl.classList.toggle('no-data', stress.level === null);
+  const fmtThi = v => NUM_ID.format(Math.round(v * 10) / 10);
+  $('condLevelBounds').textContent = stress.level !== null
+    ? `THI ${fmtThi(stress.thi)} · mendekati threshold ${fmtThi(stress.approachBound)} · threshold ${fmtThi(stress.thiThreshold)}`
+    : !ready
+      ? 'Menunggu akun dan data kandang.'
+      : !controlLoaded
+        ? 'Menunggu threshold THI tersimpan dari perangkat.'
+        : !view.online
+          ? 'Pembacaan sensor tidak terkini. Nilai lama tidak dinilai.'
+          : 'THI belum tersedia (memerlukan minimal 1 DS dan 1 DHT terkini).';
+  const c = stress.confirmation, sc = SCSHerd.STRESS_CONFIG;
+  const pct = v => `${NUM_ID.format(v * 100)}%`;
+  $('condLevelBehavior').textContent = state === 'checking'
+    ? 'Memeriksa umpan pengamatan…'
+    : state === 'error'
+      ? 'Konfirmasi perilaku belum tersedia (umpan kamera tidak terbaca).'
+      : !c.available
+        ? `Konfirmasi perilaku belum tersedia (${Math.round(c.currentObservedMin)}/${sc.minCurrentObservedMinutes} menit terkini · ${c.baselineDays}/${sc.minBaselineDays} hari baseline).`
+        : c.confirmed
+          ? `Berdiri meningkat (${pct(c.currentShare)} vs baseline ${pct(c.baselineShare)}, ${c.baselineDays} hari).`
+          : `Postur masih dalam baseline (${pct(c.currentShare)} berdiri vs baseline ${pct(c.baselineShare)}, ${c.baselineDays} hari).`;
+  const lw = hv.latestWindow;
+  if (state === 'checking') {
+    setPill('condLevelPersonPill', 'MEMERIKSA UMPAN', 'neutral');
+    $('condLevelPerson').textContent = 'Memeriksa umpan pengamatan…';
+  } else if (state === 'error') {
+    setPill('condLevelPersonPill', 'UMPAN TIDAK TERBACA', 'neutral');
+    $('condLevelPerson').textContent = 'Info orang tidak tersedia; tidak mengubah level.';
+  } else if (!lw || lw.samples === 0 || !lw.countData || lw.ageMs > SCSHerd.PERSON_STALE_AFTER_MS || lw.ageMs < -600000) {
+    setPill('condLevelPersonPill', lw && (lw.samples === 0 || !lw.countData) ? 'BELUM ADA HITUNGAN' : lw ? 'TIDAK TERBARU' : 'BELUM ADA UMPAN', 'neutral');
+    $('condLevelPerson').textContent = 'Info orang belum tersedia atau >3 menit; tidak mengubah level.';
+  } else if (lw.countData.personMax > 0) {
+    setPill('condLevelPersonPill', 'ADA ORANG DI KANDANG', 'neutral');
+    $('condLevelPerson').textContent = `${Math.round(lw.countData.personMax)} maks · ${formatAge(lw.ageMs)} · info konteks saja, tidak mengubah level.`;
+  } else {
+    setPill('condLevelPersonPill', 'TIDAK ADA DETEKSI', 'neutral');
+    $('condLevelPerson').textContent = `${formatAge(lw.ageMs)} · tidak mengubah level.`;
+  }
   const basis = appliedCfg.controlBasis, profile = profileOf(basis);
   const value = basis === 'thi' ? view.thi : view.avg, available = SCSTelemetry.finite(value);
   const parts = [];
@@ -326,7 +380,6 @@ function renderConditions(){
   const spray = $('sprinklerText').textContent;
   setPill('condSprayPill', ready ? spray : 'BELUM DIKETAHUI', ready && sensorView.ssr === 1 ? 'normal' : 'neutral');
   $('condSprayDetail').textContent = ready && view.online ? `${$('cyclePhase').textContent} ${$('cycleQuota').textContent}` : 'Menunggu laporan perangkat yang terkini. Nilai lama tidak dipakai.';
-  const state = herdState(), day = latestHerdDay();
   const link = document.querySelector('.cond-link');
   link.disabled = !ready;
   const pending = { checking: ['MEMERIKSA UMPAN', 'Memeriksa umpan pengamatan…'], error: ['UMPAN TIDAK TERBACA', 'Umpan pengamatan tidak dapat dibaca. Tidak ada nilai yang ditampilkan.'],
@@ -392,6 +445,35 @@ function syncHerdExportControls(){
   if (to && (!to.value || !herdExportDirty)) to.value = fallbackDay;
   if ($('btnExportHerd')) $('btnExportHerd').disabled = !fbConnected || !hasAccess('monitor') || exportingHerd;
 }
+const formatHerdWindowRange = (startTs, endTs, ageMs) => `Jendela ${formatShortHm(startTs)}–${formatShortHm(endTs)} WIB (${formatAge(ageMs)}).`;
+function renderHerdPosture(state){
+  const standEl = $('herdStandingCount'), lieEl = $('herdLyingCount'), detailEl = $('herdPostureDetail');
+  if (!standEl || !lieEl || !detailEl) return;
+  const p = SCSHerd.postureSummary(herdView, { state });
+  if (!p.available) {
+    standEl.textContent = '—';
+    lieEl.textContent = '—';
+    standEl.parentElement?.classList.add('no-data');
+    lieEl.parentElement?.classList.add('no-data');
+    setPill('herdPosturePill', p.pill, 'neutral');
+    detailEl.textContent = p.state === 'checking'
+      ? 'Memeriksa umpan pengamatan…'
+      : p.state === 'error'
+        ? 'Umpan pengamatan tidak dapat dibaca. Tidak ada data yang ditampilkan.'
+        : p.state === 'empty'
+          ? 'Belum ada jendela pengamatan dari kamera.'
+          : p.state === 'no_counts'
+            ? 'Rekaman terbaru belum memuat data hitungan postur sapi.'
+            : `Jendela terakhir berakhir ${formatStamp(p.endTs)} (${formatAge(p.ageMs)}). Nilai lama tidak ditampilkan sebagai kondisi terkini.`;
+    return;
+  }
+  standEl.textContent = String(p.standing);
+  lieEl.textContent = String(p.lying);
+  standEl.parentElement?.classList.remove('no-data');
+  lieEl.parentElement?.classList.remove('no-data');
+  setPill('herdPosturePill', 'TERKINI', 'normal');
+  detailEl.textContent = `Rata-rata per jendela · ${formatHerdWindowRange(p.startTs, p.endTs, p.ageMs)}`;
+}
 function renderHerdPerson(state){
   const countEl = $('herdPersonCount'), detailEl = $('herdPersonDetail');
   if (!countEl || !detailEl) return;
@@ -406,7 +488,7 @@ function renderHerdPerson(state){
   if (state === 'error'){ setNeutral('UMPAN TIDAK TERBACA', 'Umpan pengamatan tidak dapat dibaca. Tidak ada data yang ditampilkan.'); return; }
   const lw = herdView.latestWindow;
   if (state === 'empty' || !lw){ setNeutral('BELUM ADA UMPAN', 'Belum ada jendela pengamatan dari kamera.'); return; }
-  if (!lw.countData){ setNeutral('BELUM ADA DATA HITUNGAN', 'Rekaman terbaru belum memuat data hitungan orang.'); return; }
+  if (lw.samples === 0 || !lw.countData){ setNeutral('BELUM ADA DATA HITUNGAN', 'Rekaman terbaru belum memuat data hitungan orang.'); return; }
   if (lw.ageMs > SCSHerd.PERSON_STALE_AFTER_MS || lw.ageMs < -600000){
     setNeutral('TIDAK TERBARU', `Jendela terakhir berakhir ${formatStamp(lw.endTs)} (${formatAge(lw.ageMs)}). Nilai lama tidak ditampilkan sebagai kondisi terkini.`);
     return;
@@ -414,7 +496,7 @@ function renderHerdPerson(state){
   countEl.textContent = String(Math.round(lw.countData.personMax));
   wrap?.classList.remove('no-data');
   setPill('herdPersonPill', 'TERKINI', 'normal');
-  detailEl.textContent = `Rata-rata ${NUM_ID.format(lw.countData.personMean)} orang · Jendela ${formatShortHm(lw.startTs)}–${formatShortHm(lw.endTs)} WIB (${formatAge(lw.ageMs)}).`;
+  detailEl.textContent = `Rata-rata ${NUM_ID.format(lw.countData.personMean)} orang · ${formatHerdWindowRange(lw.startTs, lw.endTs, lw.ageMs)}`;
 }
 function renderHerd(){
   herdView = herdFailed ? SCSHerd.view(null) : SCSHerd.view(herdDays, window.SCSFirebase?.now() || Date.now());
@@ -437,7 +519,7 @@ function renderHerd(){
   document.querySelectorAll('.herd-quality').forEach(n => n.remove());
   if (!live){
     select.replaceChildren(); selectedHerdDay = null;
-    renderHerdPerson(state); syncHerdExportControls();
+    renderHerdPosture(state); renderHerdPerson(state); syncHerdExportControls();
     return;
   }
   const days = herdView.days.filter(d => Object.keys(d.zones).length).slice().reverse();
@@ -445,6 +527,7 @@ function renderHerd(){
   if (!days.some(d => d.day === selectedHerdDay) && days.length) selectedHerdDay = days[0].day;
   select.replaceChildren(...days.map(d => { const o = document.createElement('option'); o.value = d.day; o.textContent = `${d.day} · ${d.segments} rekaman`; return o; }));
   select.value = selectedHerdDay;
+  renderHerdPosture(state);
   renderHerdPerson(state);
   syncHerdExportControls();
   const day = days.find(d => d.day === selectedHerdDay);
@@ -802,12 +885,29 @@ function readSchedList(keepPast){
   });
   return out.slice(0, 6);
 }
+const PICKER_SCROLL_CLOSE_PX = 24;
 let popEl = null;
+const popScrollOrigins = new Map();
+function popScrollTarget(target){
+  return target === document || target === document.documentElement || target === document.body || target === window ? window : target;
+}
+function popScrollPos(target){
+  return target === window ? { x: window.scrollX, y: window.scrollY } : { x: target?.scrollLeft || 0, y: target?.scrollTop || 0 };
+}
+function popScroll(e){
+  if (!popEl) return;
+  const target = popScrollTarget(e.target);
+  const pos = popScrollPos(target);
+  const origin = popScrollOrigins.get(target);
+  if (!origin){ popScrollOrigins.set(target, pos); return; }
+  if (Math.hypot(pos.x - origin.x, pos.y - origin.y) > PICKER_SCROLL_CLOSE_PX) closePicker();
+}
 function closePicker(){
   if (!popEl) return;
   popEl.remove(); popEl = null;
+  popScrollOrigins.clear();
   document.removeEventListener('pointerdown', popOutside, true);
-  window.removeEventListener('scroll', closePicker, true);
+  window.removeEventListener('scroll', popScroll, true);
   window.removeEventListener('resize', closePicker);
   document.removeEventListener('keydown', popEsc);
 }
@@ -826,8 +926,12 @@ function openPop(anchor, key, html){
   popEl.innerHTML = html;
   document.body.appendChild(popEl);
   placePop(anchor);
+  popScrollOrigins.set(window, popScrollPos(window));
+  for (let node = anchor; node && node !== document.documentElement; node = node.parentElement) {
+    popScrollOrigins.set(node, popScrollPos(node));
+  }
   document.addEventListener('pointerdown', popOutside, true);
-  window.addEventListener('scroll', closePicker, true);
+  window.addEventListener('scroll', popScroll, true);
   window.addEventListener('resize', closePicker);
   document.addEventListener('keydown', popEsc);
   return popEl;

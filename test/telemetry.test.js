@@ -20,6 +20,7 @@ test('empty telemetry has ten missing channels and unknown relay', () => {
 test('six DS and four DHT are mapped independently', () => {
   const v = T.view(sample(),now);
   assert.equal(v.complete,true); assert.equal(v.humidityComplete,true);
+  assert.equal(v.thiValid,true);
   assert.equal(v.avg,32.5); assert.equal(v.humidityAvg,75); assert.equal(v.leftOnline,true);
   assert.deepEqual(v.d,[31,32,33,34]);
 });
@@ -84,8 +85,11 @@ test('THI uses partial fresh averages, needs at least one DS and one RH, and dro
     const v=T.view(sample(extra),now);
     assert.equal(v.thiComplete,false); assert.equal(v.thi,SCS.thiOf(v.avg,v.humidityAvg));
   }
-  for(const extra of [{validMask:0},{humidityValidMask:0},{ts:now-16000,measuredTs:now-16000}])
-    assert.equal(T.view(sample(extra),now).thi,null);
+  for(const extra of [{validMask:0},{humidityValidMask:0},{ts:now-16000,measuredTs:now-16000}]) {
+    const v = T.view(sample(extra),now);
+    assert.equal(v.thi,null);
+    assert.equal(v.thiValid,false);
+  }
 });
 test('missing RH does not block temperature completeness', () => {
   const v=T.view(sample({humidityValidMask:0}),now);

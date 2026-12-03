@@ -77,8 +77,8 @@
   }
   function sample(t) {
     if (scenario === 'unknown') return null;
-    const hot = ['hot','manual','cycle','cooldown','quota','time-unavailable'].includes(scenario);
-    const baseTemp = hot ? 31.4 : scenario === 'thi' ? 31.0 : 29.2;
+    const hot = ['hot','manual','cycle','cooldown','quota','time-unavailable','stress','stress-berat'].includes(scenario);
+    const baseTemp = hot ? 31.4 : scenario === 'stress-normal' ? 23.0 : scenario === 'stress-ringan' ? 26.8 : scenario === 'thi' ? 31.0 : 29.2;
     const raw = { ts: t, measuredTs: t, controlPolicyVersion: scenario==='version2'?2:3, controlBasis: settings.controlBasis, leftOnline: true, leftAgeMs: 800 };
     const dsMissing = scenario === 'partial' ? [2, 5] : [];
     const rhMissing = scenario === 'partial' ? [3] : [];
@@ -128,7 +128,7 @@
     return seg;
   }
   function herdDays() {
-    const herd = query.get('herd') || 'empty';
+    const herd = query.get('herd') || (scenario === 'stress-berat' ? 'confirmed' : 'empty');
     if (herd === 'error') return null;
     if (herd === 'empty') return {};
     const t = nowMs(), end = herd === 'stale' ? t - 40 * 3600e3 : t - 60e3, startTs = end - 600e3;
@@ -136,6 +136,28 @@
     const prevStart = startTs - 86400e3;
     const prevDay = new Date(prevStart + 7 * 3600e3).toISOString().slice(0, 10);
     const zone = (standing, lying, mixed, partial, unobserved, gap) => ({ durationsS: { standing, lying, mixed, partial, unobserved, gap }, unobservedReasons: { terhalang: unobserved } });
+    if (herd === 'confirmed') {
+      const out = {};
+      const addDay = (tsStart, durS, standing, lying, personMax) => {
+        const dKey = new Date(tsStart + 7 * 3600e3).toISOString().slice(0, 10);
+        if (!out[dKey]) out[dKey] = {};
+        const id = `sintetis_${tsStart}`;
+        out[dKey][id] = herdSegment(tsStart, durS, {
+          Kamera_Kandang: zone(durS, 0, 0, 0, 0, 0)
+        }, {
+          counts: { cow_standing: { mean: 8, max: 9 }, cow_lying: { mean: 2, max: 3 }, person: { mean: personMax > 0 ? 0.5 : 0, max: personMax } },
+          cowSeconds: { standing, lying },
+          personSeconds: personMax > 0 ? 60 : 0
+        });
+      };
+      const curEnd = t - 60e3;
+      const curStart = curEnd - 2700e3;
+      addDay(curStart, 2700, 19440, 2160, 2);
+      for (let d = 1; d <= 6; d++) {
+        addDay(curStart - d * 86400e3, 2700, 6480, 15120, 0);
+      }
+      return out;
+    }
     const omitCounts = herd === 'legacy';
     return {
       [prevDay]: { 'sintetis_prev__00000000': herdSegment(prevStart, 600, {

@@ -385,3 +385,207 @@ test('toCsv writes UTF-8 BOM, semicolon delimiter, duration text, decimal commas
   assert.equal(b2[15], '0,25');
   assert.equal(H.csvCell('a;b"c\nd'), '"a;b""c\nd"');
 });
+
+test('STRESS_CONFIG exposes provisional constants aligned to 6-day Firebase window', () => {
+  assert.deepEqual(H.STRESS_CONFIG, {
+    thiApproachOffset: 4,
+    windowMinutes: 90,
+    baselineLookbackDays: 6,
+    minBaselineDays: 5,
+    minCurrentObservedMinutes: 30,
+    standingShareDelta: 0.20,
+    provisional: true
+  });
+});
+
+test('evaluateCowStress level boundaries, stale THI, thiValid false, and missing threshold', () => {
+  const now = Date.parse('2026-12-03T14:00:00+07:00');
+  assert.equal(H.evaluateCowStress({ thi: 67.99, thiThreshold: 72, now }).level, 'normal');
+  assert.equal(H.evaluateCowStress({ thi: 67.99, thiThreshold: 72, now }).label, 'Normal');
+  assert.equal(H.evaluateCowStress({ thi: 68, thiThreshold: 72, now }).level, 'mild');
+  assert.equal(H.evaluateCowStress({ thi: 68, thiThreshold: 72, now }).label, 'Stress Ringan');
+  assert.equal(H.evaluateCowStress({ thi: 71.99, thiThreshold: 72, now }).level, 'mild');
+  assert.equal(H.evaluateCowStress({ thi: 72, thiThreshold: 72, now }).level, 'stress');
+  assert.equal(H.evaluateCowStress({ thi: 72, thiThreshold: 72, now }).label, 'Stress');
+
+  const stale = H.evaluateCowStress({ thi: 80, online: false, thiThreshold: 72, now });
+  assert.equal(stale.level, null);
+  assert.equal(stale.label, '—');
+  assert.equal(stale.tone, 'neutral');
+
+  const invalidThi = H.evaluateCowStress({ thi: 80, thiValid: false, online: true, thiThreshold: 72, now });
+  assert.equal(invalidThi.level, null);
+  assert.equal(invalidThi.label, '—');
+  assert.equal(invalidThi.tone, 'neutral');
+
+  const noThreshold = H.evaluateCowStress({ thi: 80, thiValid: true, online: true, thiThreshold: null, now });
+  assert.equal(noThreshold.level, null);
+  assert.equal(noThreshold.label, '—');
+  assert.equal(noThreshold.tone, 'neutral');
+});
+
+test('evaluateCowStress behavioral confirmation: baseline < 5 days, true, false, current < 30 min, and person present', () => {
+  const now = Date.parse('2026-12-03T14:00:00+07:00');
+  const makeWin = (startTs, durS, standingCowS, lyingCowS, personMax = 0, countsVersion = 1) => {
+    const dayKey = new Date(startTs + 7 * 3600e3).toISOString().slice(0, 10);
+    const segObj = {
+      schemaVersion: 1,
+      video: `v_${startTs}.mp4`,
+      windowStartTs: startTs,
+      windowEndTs: startTs + durS * 1000,
+      startLocal: new Date(startTs + 7 * 3600e3).toISOString().slice(0, 23) + '+07:00',
+      tzOffsetH: 7,
+      windowS: durS,
+      ts: startTs + durS * 1000,
+      boundary: 'exact',
+      zones: {
+        Kamera_Kandang: {
+          durationsS: { standing: durS, lying: 0, mixed: 0, partial: 0, unobserved: 0, gap: 0 }
+        }
+      },
+      counts: {
+        cow_standing: { mean: 5, max: 6 },
+        cow_lying: { mean: 5, max: 6 },
+        person: { mean: personMax > 0 ? 1 : 0, max: personMax }
+      },
+      cowSeconds: { standing: standingCowS, lying: lyingCowS },
+      personSeconds: personMax > 0 ? 120 : 0
+    };
+    if (countsVersion !== null) segObj.countsVersion = countsVersion;
+    return { dayKey, runId: `r_${startTs}`, segObj };
+  };
+  const buildDays = ({ baselineDayOffsets, curDurS = 1800, curStanding = 300, curLying = 700, personMax = 0, curCountsVersion = 1 }) => {
+    const days = {};
+    const add = (item) => { (days[item.dayKey] || (days[item.dayKey] = {}))[item.runId] = item.segObj; };
+    add(makeWin(now - curDurS * 1000, curDurS, curStanding, curLying, personMax, curCountsVersion));
+    for (const d of baselineDayOffsets) {
+      add(makeWin(now - d * DAY - 2700 * 1000, 2700, 100, 900, 0, 1));
+    }
+    return days;
+  };
+
+  const underMinDays = buildDays({ baselineDayOffsets: [1, 2, 3, 4], curStanding: 800, curLying: 200 });
+  const resShort = H.evaluateCowStress({ thi: 75, thiThreshold: 72, herdDays: underMinDays, now });
+  assert.equal(resShort.confirmation.baselineDays, 4);
+  assert.equal(resShort.confirmation.available, false);
+  assert.equal(resShort.confirmation.confirmed, false);
+  assert.equal(resShort.level, 'stress');
+
+  const outsideLookback = buildDays({ baselineDayOffsets: [1, 2, 3, 4, 7], curStanding: 800, curLying: 200 });
+  const resOldIgnored = H.evaluateCowStress({ thi: 75, thiThreshold: 72, herdDays: outsideLookback, now });
+  assert.equal(resOldIgnored.confirmation.baselineDays, 4);
+  assert.equal(resOldIgnored.confirmation.available, false);
+  assert.equal(resOldIgnored.level, 'stress');
+
+  const shortCurrent = buildDays({ baselineDayOffsets: [1, 2, 3, 4, 5], curDurS: 1740, curStanding: 800, curLying: 200 });
+  const resShortCur = H.evaluateCowStress({ thi: 75, thiThreshold: 72, herdDays: shortCurrent, now });
+  assert.equal(resShortCur.confirmation.available, false);
+  assert.equal(resShortCur.level, 'stress');
+
+  const exactConfirmed = buildDays({ baselineDayOffsets: [1, 2, 3, 4, 5], curStanding: 300, curLying: 700 });
+  const resConfirmed = H.evaluateCowStress({ thi: 72, thiThreshold: 72, herdDays: exactConfirmed, now });
+  assert.equal(resConfirmed.confirmation.baselineDays, 5);
+  assert.equal(resConfirmed.confirmation.available, true);
+  assert.equal(resConfirmed.confirmation.confirmed, true);
+  assert.equal(resConfirmed.level, 'severe');
+  assert.equal(resConfirmed.label, 'Stress Berat');
+
+  const notConfirmed = buildDays({ baselineDayOffsets: [1, 2, 3, 4, 5], curStanding: 290, curLying: 710 });
+  const resUnconfirmed = H.evaluateCowStress({ thi: 75, thiThreshold: 72, herdDays: notConfirmed, now });
+  assert.equal(resUnconfirmed.confirmation.available, true);
+  assert.equal(resUnconfirmed.confirmation.confirmed, false);
+  assert.equal(resUnconfirmed.level, 'stress');
+  assert.equal(resUnconfirmed.label, 'Stress');
+
+  const withPersonNormal = buildDays({ baselineDayOffsets: [1, 2, 3, 4, 5], curStanding: 900, curLying: 100, personMax: 3 });
+  assert.equal(H.evaluateCowStress({ thi: 67, thiThreshold: 72, herdDays: withPersonNormal, now }).level, 'normal');
+  assert.equal(H.evaluateCowStress({ thi: 70, thiThreshold: 72, herdDays: withPersonNormal, now }).level, 'mild');
+  assert.equal(H.evaluateCowStress({ thi: 75, thiThreshold: 72, herdDays: withPersonNormal, now }).level, 'severe');
+
+  const withPersonUnconfirmed = buildDays({ baselineDayOffsets: [1, 2, 3, 4, 5], curStanding: 200, curLying: 800, personMax: 3 });
+  assert.equal(H.evaluateCowStress({ thi: 75, thiThreshold: 72, herdDays: withPersonUnconfirmed, now }).level, 'stress');
+
+  const nonV1 = buildDays({ baselineDayOffsets: [1, 2, 3, 4, 5], curStanding: 900, curLying: 100, curCountsVersion: null });
+  assert.equal(H.evaluateCowStress({ thi: 75, thiThreshold: 72, herdDays: nonV1, now }).confirmation.available, false);
+  assert.equal(H.evaluateCowStress({ thi: 75, thiThreshold: 72, herdDays: nonV1, now }).level, 'stress');
+});
+
+test('postureSummary handles fresh, rounding (2.5 -> 3), zero cows, stale >3 min, legacy without counts, and samples == 0', () => {
+  const now = Date.parse('2026-12-03T14:00:00+07:00');
+  const winEnd = now - 60 * 1000;
+  const winStart = winEnd - 60 * 1000;
+  const makeDay = (extra = {}) => ({
+    '2026-12-03': {
+      w1: {
+        schemaVersion: 1,
+        video: 'cam.mp4',
+        windowStartTs: winStart,
+        windowEndTs: winEnd,
+        startLocal: new Date(winStart + 7 * 3600e3).toISOString().slice(0, 23) + '+07:00',
+        tzOffsetH: 7,
+        windowS: 60,
+        samples: 30,
+        ts: winEnd + 500,
+        boundary: 'exact',
+        zones: {
+          Kamera_Kandang: {
+            durationsS: { standing: 40, lying: 20, mixed: 0, partial: 0, unobserved: 0, gap: 0 }
+          }
+        },
+        countsVersion: 1,
+        counts: {
+          cow_standing: { mean: 2.5, max: 7 },
+          cow_lying: { mean: 1.4, max: 6 },
+          person: { mean: 0, max: 0 }
+        },
+        cowSeconds: { standing: 150, lying: 84 },
+        personSeconds: 0,
+        ...extra
+      }
+    }
+  });
+
+  const fresh = H.postureSummary(H.view(makeDay(), now), { state: 'fresh' });
+  assert.equal(fresh.available, true);
+  assert.equal(fresh.state, 'fresh');
+  assert.equal(fresh.pill, 'TERKINI');
+  assert.equal(fresh.standing, 3);
+  assert.equal(fresh.lying, 1);
+  assert.equal(fresh.endTs, winEnd);
+  assert.equal(fresh.windowS, 60);
+
+  const zeros = H.postureSummary(H.view(makeDay({
+    counts: { cow_standing: { mean: 0, max: 0 }, cow_lying: { mean: 0, max: 0 }, person: { mean: 0, max: 0 } },
+    cowSeconds: { standing: 0, lying: 0 }
+  }), now), { state: 'fresh' });
+  assert.equal(zeros.available, true);
+  assert.equal(zeros.pill, 'TERKINI');
+  assert.equal(zeros.standing, 0);
+  assert.equal(zeros.lying, 0);
+
+  const stale = H.postureSummary(H.view(makeDay(), winEnd + H.PERSON_STALE_AFTER_MS + 1), { state: 'fresh' });
+  assert.equal(stale.available, false);
+  assert.equal(stale.state, 'stale');
+  assert.equal(stale.pill, 'TIDAK TERBARU');
+  assert.equal(stale.standing, null);
+  assert.equal(stale.lying, null);
+
+  const legacyObj = makeDay();
+  delete legacyObj['2026-12-03'].w1.counts;
+  delete legacyObj['2026-12-03'].w1.cowSeconds;
+  delete legacyObj['2026-12-03'].w1.personSeconds;
+  delete legacyObj['2026-12-03'].w1.countsVersion;
+  const legacy = H.postureSummary(H.view(legacyObj, now), { state: 'fresh' });
+  assert.equal(legacy.available, false);
+  assert.equal(legacy.state, 'no_counts');
+  assert.equal(legacy.pill, 'BELUM ADA DATA HITUNGAN');
+  assert.equal(legacy.standing, null);
+  assert.equal(legacy.lying, null);
+
+  const zeroSamples = H.postureSummary(H.view(makeDay({ samples: 0 }), now), { state: 'fresh' });
+  assert.equal(zeroSamples.available, false);
+  assert.equal(zeroSamples.state, 'no_counts');
+  assert.equal(zeroSamples.pill, 'BELUM ADA DATA HITUNGAN');
+  assert.equal(zeroSamples.standing, null);
+  assert.equal(zeroSamples.lying, null);
+});

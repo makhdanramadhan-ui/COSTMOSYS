@@ -10,7 +10,7 @@
   <script>
   try { document.documentElement.dataset.theme = localStorage.getItem('scs_theme') === 'dark' ? 'dark' : 'light'; } catch {}
   </script>
-  <link rel="stylesheet" href="css/style.css?v=60" />
+  <link rel="stylesheet" href="css/style.css?v=62" />
 </head>
 <body>
 <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -135,7 +135,37 @@
       </section>
 
       <section class="cond-section" data-page="dash" aria-labelledby="condTitle">
-        <div class="section-heading-row"><div><h2 id="condTitle">Kondisi Sapi</h2><p class="hint">Empat saluran bukti terpisah. Tidak digabung menjadi skor, label stres, atau diagnosis.</p><span id="condSynthetic" class="synthetic-label" hidden>DATA SINTETIS · bukan pembacaan kandang</span></div></div>
+        <div class="section-heading-row"><div><h2 id="condTitle">Kondisi Sapi</h2><p class="hint">Level ditentukan dari THI terhadap threshold kandang dengan konfirmasi postur kamera. Ini indikator risiko heat stress, bukan diagnosis kesehatan.</p><span id="condSynthetic" class="synthetic-label" hidden>DATA SINTETIS · bukan pembacaan kandang</span></div></div>
+        <article id="condLevelCard" class="card cond-headline" aria-labelledby="condLevelTitle">
+          <div class="cond-headline-top">
+            <header>
+              <span class="metric-icon sage"><svg class="icon" aria-hidden="true"><use href="#i-leaf"/></svg></span>
+              <div>
+                <h3 id="condLevelTitle">Indikator risiko stres panas</h3>
+                <span class="metric-source">THI kandang · konfirmasi postur kamera</span>
+              </div>
+            </header>
+            <div id="condLevelPill" class="status-pill neutral">MENUNGGU DATA</div>
+          </div>
+          <div class="cond-headline-main">
+            <div id="condLevelValue" class="cond-level-value no-data">—</div>
+            <p id="condLevelBounds" class="cond-detail">Menunggu pembacaan THI terkini dan threshold tersimpan.</p>
+          </div>
+          <div class="cond-headline-meta">
+            <div class="cond-meta-item">
+              <span class="cond-meta-label">Konfirmasi perilaku</span>
+              <p id="condLevelBehavior" class="cond-detail">Memeriksa umpan pengamatan…</p>
+            </div>
+            <div class="cond-meta-item">
+              <span class="cond-meta-label">Konteks orang di kandang</span>
+              <div class="cond-person-row">
+                <span id="condLevelPersonPill" class="status-pill neutral">MEMERIKSA UMPAN</span>
+                <p id="condLevelPerson" class="cond-detail">Memeriksa umpan pengamatan…</p>
+              </div>
+            </div>
+          </div>
+          <p class="cond-note">Mengikuti threshold THI kandang (batas mendekati threshold −4 THI, konstanta sementara sebelum kalibrasi). Bukan diagnosis kesehatan; keberadaan orang hanya info konteks dan tidak mengubah level.</p>
+        </article>
         <div class="grid cond-grid">
           <article class="card cond-card" aria-labelledby="condHeatTitle"><header><span class="metric-icon warm"><svg class="icon" aria-hidden="true"><use href="#i-temp"/></svg></span><h3 id="condHeatTitle">Paparan panas kandang</h3></header><div id="condHeatPill" class="status-pill neutral">MENUNGGU DATA</div><p id="condHeatDetail" class="cond-detail">Memuat pembacaan sensor…</p><p class="cond-note">Mengukur lingkungan kandang dari sensor yang masih terkini, bukan respons sapi.</p></article>
           <article class="card cond-card" aria-labelledby="condPostureTitle"><header><span class="metric-icon sage"><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg></span><h3 id="condPostureTitle">Postur teramati</h3></header><div id="condPosturePill" class="status-pill neutral">MEMERIKSA UMPAN</div><p id="condPostureDetail" class="cond-detail">Memeriksa umpan pengamatan…</p><p id="condPostureNote" class="cond-note">Durasi postur hanya dari rentang video yang diproses, per zona, bukan jam berdiri satu sapi.</p><button class="btn small cond-link" type="button" data-goto="herd" disabled>Buka Aktivitas Sapi <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button></article>
@@ -232,30 +262,28 @@
           <p class="hint live-cam-note">Stream otomatis berhenti saat tab tidak aktif atau panel disembunyikan untuk menghemat unggahan kandang.</p>
         </article>
       </section>
-      <section class="grid herd-summary-grid" data-page="herd" hidden>
-        <article class="card herd-status" aria-labelledby="herdStatusTitle">
-          <h2 id="herdStatusTitle">Status umpan pengamatan</h2>
-          <div id="herdPill" class="status-pill neutral">MEMERIKSA UMPAN</div><span id="herdSynthetic" class="synthetic-label" hidden>DATA SINTETIS · bukan pembacaan kandang</span>
-          <p id="herdMessage" class="hint">Memeriksa umpan aktivitas…</p>
-          <div id="herdMeta" class="herd-meta" hidden></div>
-          <div id="herdControls" class="herd-controls" hidden><label for="herdDay">Tanggal (WIB)</label><select id="herdDay" aria-describedby="herdMessage"></select></div>
-          <div id="herdExport" class="herd-export" aria-labelledby="herdExportTitle">
-            <h3 id="herdExportTitle">Ekspor CSV 6 jam (WIB)</h3>
-            <div class="herd-export-mode" role="radiogroup" aria-label="Mode tanggal ekspor">
-              <label class="herd-mode-choice"><input id="herdExportSingle" type="radio" name="herdExportMode" value="single" checked /><span>Satu tanggal</span></label>
-              <label class="herd-mode-choice"><input id="herdExportRange" type="radio" name="herdExportMode" value="range" /><span>Rentang tanggal</span></label>
+      <section class="grid herd-summary-grid" data-page="herd" aria-label="Ringkasan aktivitas sapi" hidden>
+        <article id="herdPostureCard" class="card herd-posture-card" aria-labelledby="herdPostureTitle">
+          <div class="metric-heading">
+            <span class="metric-icon sage"><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg></span>
+            <div>
+              <h2 id="herdPostureTitle">Postur sapi</h2>
+              <span class="metric-source">Jendela pengamatan terbaru</span>
             </div>
-            <div class="herd-export-dates">
-              <label for="herdExportFrom"><span id="herdExportFromLabel">Tanggal (WIB)</span><input id="herdExportFrom" type="date" /></label>
-              <label id="herdExportToWrap" for="herdExportTo" hidden><span>Sampai tanggal</span><input id="herdExportTo" type="date" /></label>
-            </div>
-            <div class="herd-export-actions">
-              <button id="btnExportHerd" class="btn green small" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg> Ekspor CSV</button>
-              <p class="hint herd-export-note">Nilai hanya berasal dari durasi kamera yang benar-benar diproses dan tidak diekstrapolasi ke 6 jam.</p>
-            </div>
-            <p id="herdExportStatus" class="hint herd-export-status" role="status" aria-live="polite"></p>
           </div>
-          <p class="herd-caveat">Zona kamera dapat saling tumpang tindih dan satu zona dapat memuat beberapa sapi. Durasi zona bukan jam berdiri atau berbaring satu sapi, tidak dijumlahkan antar zona, dan tidak diekstrapolasi ke 24 jam. Bagian yang tidak teramati tetap ditampilkan sebagai tidak teramati, bukan postur tebakan. Ini bukan penilaian stres atau kesehatan.</p>
+          <div class="herd-posture-values">
+            <div class="herd-posture-item">
+              <span class="herd-posture-label">Berdiri</span>
+              <div class="avg-value no-data"><span id="herdStandingCount">—</span><span class="unit">ekor</span></div>
+            </div>
+            <div class="herd-posture-item">
+              <span class="herd-posture-label">Berbaring</span>
+              <div class="avg-value no-data"><span id="herdLyingCount">—</span><span class="unit">ekor</span></div>
+            </div>
+          </div>
+          <div id="herdPosturePill" class="status-pill neutral">MEMERIKSA UMPAN</div>
+          <p id="herdPostureDetail" class="cond-detail">Memeriksa umpan pengamatan…</p>
+          <p class="cond-note">Rata-rata pada jendela pengamatan terbaru, bukan penjumlahan nilai maksimum per frame.</p>
         </article>
         <article id="herdPersonCard" class="card herd-person-card" aria-labelledby="herdPersonTitle">
           <div class="metric-heading">
@@ -270,8 +298,34 @@
           <p id="herdPersonDetail" class="cond-detail">Memeriksa umpan pengamatan…</p>
           <p class="cond-note">Tidak ada deteksi orang bukan bukti tidak ada orang. Jendela lebih lama dari 3 menit ditandai tidak terbaru.</p>
         </article>
+        <div id="herdZones" class="herd-zones" aria-label="Durasi per zona"></div>
       </section>
-      <section id="herdZones" class="grid herd-zones" data-page="herd" aria-label="Durasi per zona" hidden></section>
+      <section class="herd-feed-section" data-page="herd" aria-label="Status umpan dan ekspor" hidden>
+        <article class="card herd-status" aria-labelledby="herdStatusTitle">
+          <h2 id="herdStatusTitle">Status umpan pengamatan</h2>
+          <div id="herdPill" class="status-pill neutral">MEMERIKSA UMPAN</div><span id="herdSynthetic" class="synthetic-label" hidden>DATA SINTETIS · bukan pembacaan kandang</span>
+          <p id="herdMessage" class="hint">Memeriksa umpan aktivitas…</p>
+          <div id="herdMeta" class="herd-meta" hidden></div>
+          <div id="herdControls" class="herd-controls" hidden><label for="herdDay">Tanggal (WIB)</label><select id="herdDay" aria-describedby="herdMessage"></select></div>
+        </article>
+        <article id="herdExport" class="card herd-export-card" aria-labelledby="herdExportTitle">
+          <h2 id="herdExportTitle">Ekspor CSV 6 jam (WIB)</h2>
+          <div class="herd-export-mode" role="radiogroup" aria-label="Mode tanggal ekspor">
+            <label class="herd-mode-choice"><input id="herdExportSingle" type="radio" name="herdExportMode" value="single" checked /><span>Satu tanggal</span></label>
+            <label class="herd-mode-choice"><input id="herdExportRange" type="radio" name="herdExportMode" value="range" /><span>Rentang tanggal</span></label>
+          </div>
+          <div class="herd-export-dates">
+            <label for="herdExportFrom"><span id="herdExportFromLabel">Tanggal (WIB)</span><input id="herdExportFrom" type="date" /></label>
+            <label id="herdExportToWrap" for="herdExportTo" hidden><span>Sampai tanggal</span><input id="herdExportTo" type="date" /></label>
+          </div>
+          <div class="herd-export-actions">
+            <button id="btnExportHerd" class="btn green small" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg> Ekspor CSV</button>
+            <p class="hint herd-export-note">Nilai hanya berasal dari durasi kamera yang benar-benar diproses dan tidak diekstrapolasi ke 6 jam.</p>
+          </div>
+          <p id="herdExportStatus" class="hint herd-export-status" role="status" aria-live="polite"></p>
+        </article>
+        <p class="herd-caveat">Zona kamera dapat saling tumpang tindih dan satu zona dapat memuat beberapa sapi. Durasi zona bukan jam berdiri atau berbaring satu sapi, tidak dijumlahkan antar zona, dan tidak diekstrapolasi ke 24 jam. Bagian yang tidak teramati tetap ditampilkan sebagai tidak teramati, bukan postur tebakan. Ini bukan penilaian stres atau kesehatan.</p>
+      </section>
 
       <section class="page-heading admin-heading" data-page="admin" hidden><div><h1>Dashboard Admin</h1><p>Kelola tim dan tentukan akses sesuai kebutuhan.</p></div><span class="page-tag"><svg class="icon" aria-hidden="true"><use href="#i-barn"/></svg>Kandang A</span></section>
       <section id="adminStatus" class="admin-feedback" data-page="admin" role="status" aria-live="polite" hidden></section>
@@ -323,8 +377,8 @@
 <script src="js/core.js?v=42"></script>
 <script src="js/access.js?v=44"></script>
 <script src="js/control.js?v=43"></script>
-<script src="js/telemetry.js?v=44"></script>
-<script src="js/herd.js?v=3"></script>
+<script src="js/telemetry.js?v=45"></script>
+<script src="js/herd.js?v=5"></script>
 <script src="js/config.js?v=43"></script>
 <script src="js/live-camera.js?v=1"></script>
 <script src="js/firebase-public.js?v=42"></script>
@@ -342,7 +396,7 @@ window.addEventListener('error', function (e) {
 }, true);
 </script>
 <script type="module" src="js/firebase.js?v=47"></script>
-<script src="js/app.js?v=52"></script>
+<script src="js/app.js?v=55"></script>
 <script src="js/admin.js?v=47"></script>
 </body>
 </html>

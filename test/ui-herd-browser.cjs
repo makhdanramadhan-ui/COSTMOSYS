@@ -36,7 +36,14 @@ const base = 'http://127.0.0.1:8766/?clock=fixed&burst=0';
     const zoneCards = await page.locator('.zone-card').count();
     assert.equal(zoneCards, herd === 'fresh' || herd === 'stale' ? 3 : 0, herd);
     const body = await page.locator('#mainContent').innerText();
-    assert.doesNotMatch(body, /\bNORMAL\b/); assert.doesNotMatch(body, /skor|Level [1-4]|per ekor/i);
+    const nonLevelBody = await page.evaluate(() => {
+      const main = document.getElementById('mainContent');
+      const clone = main.cloneNode(true);
+      clone.querySelector('#condLevelPill')?.remove();
+      clone.querySelector('#condLevelValue')?.remove();
+      return clone.innerText;
+    });
+    assert.doesNotMatch(nonLevelBody, /\bNORMAL\b/); assert.doesNotMatch(body, /skor|Level [1-4]|per ekor/i);
     if (herd === 'fresh') {
       const near = await page.locator('.zone-card', { hasText: 'R1 · near' }).innerText();
       assert.match(near, /postur teramati/); assert.match(near, /Berdiri\s*3 m 0 d/); assert.match(near, /Celah antar sampel\s*1 m 0 d/);

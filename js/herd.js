@@ -11,6 +11,16 @@
   const MAX_EXPORT_DAYS = 31;
   const BLOCK_S = 6 * 3600;
   const BLOCK_MS = BLOCK_S * 1000;
+  const DAY_MS = 86400 * 1000;
+  const STRESS_CONFIG = Object.freeze({
+    thiApproachOffset: 4,
+    windowMinutes: 90,
+    baselineLookbackDays: 6,
+    minBaselineDays: 5,
+    minCurrentObservedMinutes: 30,
+    standingShareDelta: 0.20,
+    provisional: true
+  });
   const BLOCK_LABELS = ['00:00-06:00', '06:00-12:00', '12:00-18:00', '18:00-24:00'];
   const CSV_HEADERS = [
     'Tanggal',
@@ -115,7 +125,9 @@
     const personFrames = raw.person && Number.isInteger(raw.person.framesWithPerson) && raw.person.framesWithPerson >= 0
       ? raw.person.framesWithPerson : null;
     return { runId, day: dayKey, startTs: start, endTs: end, windowS, ts, boundary, samples, personFrames,
-      video: typeof raw.video === 'string' ? raw.video : '', zones, countData: parseCountData(raw) };
+      video: typeof raw.video === 'string' ? raw.video : '', zones,
+      countsVersion: Number.isInteger(raw.countsVersion) ? raw.countsVersion : null,
+      countData: parseCountData(raw) };
   }
 
   function supersedes(candidate, current) {
@@ -180,7 +192,7 @@
       for (const segment of kept.sort((a, b) => a.startTs - b.startTs || (a.runId < b.runId ? -1 : 1))) {
         if (!latestWindow || segment.endTs > latestWindow.endTs || (segment.endTs === latestWindow.endTs && supersedes(segment, latestWindow))) {
           latestWindow = { day: dayKey, startTs: segment.startTs, endTs: segment.endTs, windowS: segment.windowS,
-            ts: segment.ts, runId: segment.runId, countData: segment.countData };
+            ts: segment.ts, runId: segment.runId, samples: segment.samples, countsVersion: segment.countsVersion, countData: segment.countData };
         }
         day.segments++;
         day.windowS += segment.windowS;
@@ -229,6 +241,8 @@
         endTs: latestWindow.endTs,
         windowS: latestWindow.windowS,
         ageMs: now - latestWindow.endTs,
+        samples: latestWindow.samples,
+        countsVersion: latestWindow.countsVersion,
         countData: latestWindow.countData
       };
     }
@@ -447,14 +461,197 @@
     return '\uFEFF' + lines.join('\r\n') + '\r\n';
   }
 
+  function aggregateBehavioralRange(segments, rangeStart, rangeEnd, maxEndTs) {
+    let observedS = 0;
+    let standingCowS = 0;
+    let lyingCowS = 0;
+    for (const seg of segments) {
+      if (seg.countsVersion !== 1 || !seg.countData) continue;
+      if (finite(maxEndTs) && seg.endTs > maxEndTs) continue;
+      const overlapMs = Math.min(seg.endTs, rangeEnd) - Math.max(seg.startTs, rangeStart);
+      if (overlapMs <= 0) continue;
+      const totalMs = seg.endTs - seg.startTs;
+      const frac = totalMs > 0 ? overlapMs / totalMs : 0;
+      if (frac <= 0) continue;
+      const zone = primaryZoneOf(seg.zones);
+      if (!zone) continue;
+      const segObservedS = zone.durations.standing + zone.durations.lying + zone.durations.mixed;
+      observedS += segObservedS * frac;
+      standingCowS += seg.countData.cowSecondsStanding * frac;
+      lyingCowS += seg.countData.cowSecondsLying * frac;
+    }
+    return { observedS, standingCowS, lyingCowS, totalCowS: standingCowS + lyingCowS };
+  }
+
+  function evaluateBehavioralConfirmation(daysByDate, nowMs, config = STRESS_CONFIG) {
+    const base = {
+      available: false,
+      confirmed: false,
+      currentShare: null,
+      baselineShare: null,
+      currentObservedMin: 0,
+      baselineDays: 0
+    };
+    if (!finite(nowMs)) return base;
+    const segments = collectKeptSegments(daysByDate);
+    const windowMs = config.windowMinutes * 60000;
+    const curEnd = nowMs;
+    const curStart = curEnd - windowMs;
+    const maxEndTs = nowMs + FUTURE_GRACE_MS;
+    const current = aggregateBehavioralRange(segments, curStart, curEnd, maxEndTs);
+    const currentObservedMin = current.observedS / 60;
+    const currentShare = current.totalCowS > 0 ? current.standingCowS / current.totalCowS : null;
+    let baselineDays = 0;
+    let baseStandingCowS = 0;
+    let baseLyingCowS = 0;
+    for (let d = 1; d <= config.baselineLookbackDays; d++) {
+      const bStart = curStart - d * DAY_MS;
+      const bEnd = curEnd - d * DAY_MS;
+      const dayStats = aggregateBehavioralRange(segments, bStart, bEnd, maxEndTs);
+      if (dayStats.observedS > 0 && dayStats.totalCowS > 0) {
+        baselineDays++;
+        baseStandingCowS += dayStats.standingCowS;
+        baseLyingCowS += dayStats.lyingCowS;
+      }
+    }
+    const baseTotalCowS = baseStandingCowS + baseLyingCowS;
+    const baselineShare = baselineDays >= config.minBaselineDays && baseTotalCowS > 0
+      ? baseStandingCowS / baseTotalCowS
+      : null;
+    const hasCurrent = currentObservedMin >= config.minCurrentObservedMinutes && currentShare !== null;
+    const hasBaseline = baselineShare !== null;
+    const available = hasCurrent && hasBaseline;
+    const confirmed = available && (currentShare - baselineShare) >= config.standingShareDelta - 1e-12;
+    return {
+      available,
+      confirmed,
+      currentShare,
+      baselineShare,
+      currentObservedMin,
+      baselineDays
+    };
+  }
+
+  function evaluateCowStress({
+    thi = null,
+    thiValid = true,
+    online = true,
+    thiThreshold = null,
+    herdDays = null,
+    now = Date.now(),
+    config = STRESS_CONFIG
+  } = {}) {
+    const confirmation = evaluateBehavioralConfirmation(herdDays, now, config);
+    const thresholdValid = finite(thiThreshold);
+    const approachBound = thresholdValid ? thiThreshold - config.thiApproachOffset : null;
+    const thiOk = online === true && thiValid === true && finite(thi) && thresholdValid;
+    if (!thiOk) {
+      return {
+        level: null,
+        label: '—',
+        pill: !thresholdValid ? 'MENUNGGU DATA' : online !== true ? 'DATA TIDAK TERKINI' : 'DATA BELUM TERSEDIA',
+        tone: 'neutral',
+        thi: null,
+        thiThreshold: thresholdValid ? thiThreshold : null,
+        approachBound,
+        confirmation
+      };
+    }
+    if (thi < approachBound) {
+      return {
+        level: 'normal',
+        label: 'Normal',
+        pill: 'NORMAL',
+        tone: 'normal',
+        thi,
+        thiThreshold,
+        approachBound,
+        confirmation
+      };
+    }
+    if (thi < thiThreshold) {
+      return {
+        level: 'mild',
+        label: 'Stress Ringan',
+        pill: 'STRESS RINGAN',
+        tone: 'waspada',
+        thi,
+        thiThreshold,
+        approachBound,
+        confirmation
+      };
+    }
+    if (confirmation.confirmed) {
+      return {
+        level: 'severe',
+        label: 'Stress Berat',
+        pill: 'STRESS BERAT',
+        tone: 'bahaya',
+        thi,
+        thiThreshold,
+        approachBound,
+        confirmation
+      };
+    }
+    return {
+      level: 'stress',
+      label: 'Stress',
+      pill: 'STRESS',
+      tone: 'bahaya',
+      thi,
+      thiThreshold,
+      approachBound,
+      confirmation
+    };
+  }
+
+  function postureSummary(herdView, { state = null } = {}) {
+    const empty = (status, pill, lw = null) => ({
+      available: false,
+      state: status,
+      pill,
+      standing: null,
+      lying: null,
+      standingMean: null,
+      lyingMean: null,
+      startTs: lw ? lw.startTs : null,
+      endTs: lw ? lw.endTs : null,
+      ageMs: lw ? lw.ageMs : null,
+      windowS: lw ? lw.windowS : null
+    });
+    if (state === 'checking') return empty('checking', 'MEMERIKSA UMPAN');
+    if (state === 'error') return empty('error', 'UMPAN TIDAK TERBACA');
+    const lw = herdView?.latestWindow || null;
+    if (state === 'empty' || !lw) return empty('empty', 'BELUM ADA UMPAN');
+    if (lw.samples === 0 || !lw.countData || lw.countsVersion !== 1) return empty('no_counts', 'BELUM ADA DATA HITUNGAN', lw);
+    if (lw.ageMs > PERSON_STALE_AFTER_MS || lw.ageMs < -600000) return empty('stale', 'TIDAK TERBARU', lw);
+    return {
+      available: true,
+      state: 'fresh',
+      pill: 'TERKINI',
+      standing: Math.round(lw.countData.cowStandingMean),
+      lying: Math.round(lw.countData.cowLyingMean),
+      standingMean: lw.countData.cowStandingMean,
+      lyingMean: lw.countData.cowLyingMean,
+      startTs: lw.startTs,
+      endTs: lw.endTs,
+      ageMs: lw.ageMs,
+      windowS: lw.windowS
+    };
+  }
+
   return {
     view,
+    postureSummary,
     listDays,
     summarizeBlocks,
     toCsv,
     csvCell,
     formatCsvDurationMin,
     parseCountData,
+    evaluateBehavioralConfirmation,
+    evaluateCowStress,
+    STRESS_CONFIG,
     SCHEMA_VERSION,
     STALE_AFTER_MS,
     PERSON_STALE_AFTER_MS,

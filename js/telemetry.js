@@ -59,7 +59,7 @@
     const leftAge = finite(raw.leftAgeMs) ? raw.leftAgeMs : null;
     const humidityAvg=average(h), thiComplete=validCount===6 && humidityValidCount===4, thi=SCS.thiOf(avg,humidityAvg);
     const policyVersion=raw.controlPolicyVersion || 0;
-    return { s, h, d, avg, humidityAvg, thi, thiComplete, validCount, humidityValidCount,
+    return { s, h, d, avg, humidityAvg, thi, thiValid: finite(thi), thiComplete, validCount, humidityValidCount,
       controlPolicyVersion:policyVersion, controlBasis:raw.controlBasis === 'thi' ? 'thi' : 'temperature',
       cycle: cycleOf(raw, online, policyVersion),
       complete: validCount === 6, humidityComplete: humidityValidCount === 4,
