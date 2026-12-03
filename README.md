@@ -62,6 +62,14 @@ Jalur CCTV dijalankan pada komputer atau server, bukan ESP32. Hasilnya belum dih
 
 Detail dataset, konfigurasi training, bobot `best.pt`, contoh label versus prediksi, dan hasil evaluasi tersedia di [Machine Learning COSTMOSYS YOLO26n](https://github.com/makhdanramadhan-ui/Machine-Learning-COSTMOSYS-YOLO26n). Dataset serta video penuh tidak diduplikasi di sini.
 
+### Demo deteksi langsung
+
+Rekaman berikut menampilkan halaman **Aktivitas Sapi** pada dashboard [smartcow-de25f.web.app](https://smartcow-de25f.web.app) saat panel **Kamera live** menerima umpan CCTV kandang dengan inferensi YOLO26n dan ID pelacakan secara langsung (3 Desember 2026, sekitar 18:02 WIB). Pada klip 16 detik ini tampak kotak deteksi dan skor confidence untuk kelas `cow_standing` dan `cow_lying` di dalam kandang.
+
+[![Demo deteksi YOLO26n pada panel Kamera live COSTMOSYS](docs/media/demo-ml-preview.gif)](docs/media/demo-ml.mp4)
+
+Berkas terkait: [video MP4 lengkap (16 detik, 3,59 MiB)](docs/media/demo-ml.mp4) dan [tangkapan poster PNG](docs/media/demo-ml-poster.png).
+
 ## Pengujian dan status pengembangan
 
 Tes aplikasi mencakup perhitungan suhu/THI, freshness sensor, profil kontrol, jadwal bersyarat, izin akun, dan server preview. Pengujian Rules memakai emulator Auth/Realtime Database pada proyek demo terpisah, bukan data produksi. Generator Rules menyediakan pemeriksaan agar konfigurasi hasil generasi tetap sesuai sumbernya.
