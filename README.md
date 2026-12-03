@@ -58,7 +58,7 @@ Pengembangan ML menggunakan YOLO26n untuk mendeteksi `cow_standing`, `cow_lying`
 
 Model di-fine-tune melalui Ultralytics dan PyTorch menggunakan CPU. Evaluasi pada test set menghasilkan mAP50 0.858 dan mAP50-95 0.551. Angka ini menunjukkan kesesuaian dengan label otomatis Roboflow, bukan akurasi operasional di kandang. Pengujian inferensi juga mencakup satu video penuh sekitar 28 menit dengan prediksi setiap frame.
 
-Jalur CCTV dijalankan pada komputer atau server, bukan ESP32. Hasilnya belum dihubungkan ke Firebase atau dashboard dalam repositori ini. Pelacakan identitas sapi dan perhitungan durasi berdiri/berbaring per individu juga belum divalidasi; postur berbaring tidak otomatis berarti tidur.
+Jalur CCTV dijalankan pada PC kandang, bukan ESP32. Layanan di PC kandang menayangkan umpan video beranotasi (`live_viewer.py`) ke panel **Kamera live** di dashboard melalui Tailscale Funnel (`/live`) yang terproteksi verifikasi Firebase ID token, sementara `herd_publisher.py` mengirim agregasi deteksi per jendela 60 detik ke Firebase Realtime Database (`herd/days`) untuk halaman **Aktivitas Sapi**. ID pelacakan ByteTrack yang tampil pada umpan langsung belum menjamin identitas sapi per individu yang persisten; perhitungan durasi berdiri/berbaring per individu juga belum divalidasi, dan postur berbaring tidak otomatis berarti tidur.
 
 Detail dataset, konfigurasi training, bobot `best.pt`, contoh label versus prediksi, dan hasil evaluasi tersedia di [Machine Learning COSTMOSYS YOLO26n](https://github.com/makhdanramadhan-ui/Machine-Learning-COSTMOSYS-YOLO26n). Dataset serta video penuh tidak diduplikasi di sini.
 
