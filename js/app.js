@@ -512,12 +512,14 @@ function renderHerdStalls(state, dayKey){
     return;
   }
   empty.hidden = true;
-  if (summary.flaggedCount > 0) {
+  if (summary.isStale) {
+    setPill('herdStallsPill', 'DATA LAMA', 'neutral');
+  } else if (summary.flaggedCount > 0) {
     setPill('herdStallsPill', `${summary.flaggedCount} PERLU PANTAU`, 'warn');
   } else {
     setPill('herdStallsPill', `${summary.cows.length} SAPI`, 'normal');
   }
-  const postureLabel = p => p === 'standing' ? 'Berdiri' : p === 'lying' ? 'Berbaring' : 'Tidak teramati';
+  const postureLabel = p => p === 'standing' ? 'Berdiri' : p === 'lying' ? 'Berbaring' : p === 'stale' ? 'Data lama' : 'Tidak teramati';
   for (const cow of summary.cows) {
     const card = document.createElement('article');
     card.className = 'stall-card';
@@ -528,16 +530,18 @@ function renderHerdStalls(state, dayKey){
     title.className = 'stall-card-title';
     title.textContent = cow.displayName;
     const statusBadge = document.createElement('span');
-    statusBadge.className = 'status-pill ' + (cow.flagged ? 'warn' : cow.currentPosture === 'unobserved' ? 'neutral' : 'normal');
-    statusBadge.textContent = cow.flagged ? 'BERBARING RENDAH' : postureLabel(cow.currentPosture).toUpperCase();
+    const pillKind = summary.isStale ? 'neutral' : (cow.flagged ? 'warn' : (cow.currentPosture === 'unobserved' ? 'neutral' : 'normal'));
+    const pillText = summary.isStale ? 'DATA LAMA' : (cow.flagged ? 'BERBARING RENDAH' : postureLabel(cow.currentPosture).toUpperCase());
+    statusBadge.className = 'status-pill ' + pillKind;
+    statusBadge.textContent = pillText;
     head.append(title, statusBadge);
     const metrics = document.createElement('div');
     metrics.className = 'stall-card-metrics';
     const addM = (k, v) => { const d = document.createElement('div'); const s = document.createElement('span'); s.textContent = k + ' '; const b = document.createElement('b'); b.textContent = v; d.append(s, b); metrics.append(d); };
     addM('Berdiri', `${NUM_ID.format(cow.standingHours)} jam`);
     addM('Berbaring', `${NUM_ID.format(cow.lyingHours)} jam`);
-    addM('Teramati', `${NUM_ID.format(cow.observedPct)}%`);
-    addM('Postur', postureLabel(cow.currentPosture));
+    addM('Terpantau hari ini', `${NUM_ID.format(cow.observedPct)}%`);
+    addM('Postur saat ini', postureLabel(cow.currentPosture));
     const foot = document.createElement('div');
     foot.className = 'stall-card-foot';
     const idSpan = document.createElement('span');

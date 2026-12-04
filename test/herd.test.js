@@ -629,12 +629,21 @@ test('stallSummary aggregates per-cow hours and flags lying clearly below herd m
   const v = H.view(days, now);
   const s = H.stallSummary(v, { dayKey, nowMs: now });
   assert.equal(s.available, true);
+  assert.equal(s.isStale, false);
   assert.equal(s.cows.length, 5);
   assert.equal(s.flaggedCount, 1);
   const s08 = s.cows.find(c => c.id === 'S08');
   const s04 = s.cows.find(c => c.id === 'S04');
+  const s01 = s.cows.find(c => c.id === 'S01');
+  assert.equal(s01.currentPosture, 'lying');
+  assert.equal(s08.currentPosture, 'standing');
   assert.equal(s08.flagged, true);
   assert.equal(s04.flagged, false);
   assert.equal(s08.standingHours, 0.95);
   assert.equal(s08.lyingHours, 0.05);
+
+  const staleView = H.view(days, now + 3600e3);
+  const staleSum = H.stallSummary(staleView, { dayKey, nowMs: now + 3600e3 });
+  assert.equal(staleSum.isStale, true);
+  assert.equal(staleSum.cows[0].currentPosture, 'stale');
 });

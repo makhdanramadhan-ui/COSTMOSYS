@@ -295,7 +295,8 @@
         ageMs: now - latestWindow.endTs,
         samples: latestWindow.samples,
         countsVersion: latestWindow.countsVersion,
-        countData: latestWindow.countData
+        countData: latestWindow.countData,
+        stalls: latestWindow.stalls
       };
     }
     if (latest) {
@@ -700,11 +701,11 @@
       return { available: false, day: day?.day || null, cows: [], medianLyingShare: null, flaggedCount: 0 };
     }
     const lw = herdView?.latestWindow || null;
-    const isFresh = Boolean(lw && lw.ageMs <= PERSON_STALE_AFTER_MS && lw.ageMs >= -600000);
+    const isStale = Boolean(!lw || lw.ageMs > PERSON_STALE_AFTER_MS || lw.ageMs < -600000);
     const cows = Object.keys(day.stalls).sort().map(id => {
       const st = day.stalls[id];
-      const liveStall = isFresh && lw?.stalls ? lw.stalls[id] : null;
-      const currentPosture = liveStall ? liveStall.latestPosture : 'unobserved';
+      const liveStall = !isStale && lw?.stalls ? lw.stalls[id] : null;
+      const currentPosture = isStale ? 'stale' : (liveStall ? liveStall.latestPosture : 'unobserved');
       const lyingShare = st.observedS > 0 ? st.lyingS / st.observedS : null;
       return {
         id,
@@ -741,6 +742,8 @@
     return {
       available: true,
       day: day.day,
+      isStale,
+      ageMs: lw ? lw.ageMs : null,
       cows,
       medianLyingShare,
       flaggedCount: cows.filter(c => c.flagged).length

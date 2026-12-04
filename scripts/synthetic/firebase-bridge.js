@@ -182,8 +182,11 @@
     return {
       [prevDay]: { 'sintetis_prev__00000000': herdSegment(prevStart, 600, {
         R1_near: zone(150, 90, 20, 80, 200, 60) }, { omitCounts }) },
-      [day]: { 'sintetis__00000000': herdSegment(startTs, 600, {
-        R1_near: zone(180, 120, 20, 60, 160, 60), R2_mid: zone(90, 40, 10, 100, 300, 60), R3_far: zone(0, 0, 0, 30, 510, 60) }, { omitCounts }) }
+      [day]: {
+        'sintetis_early__00000000': herdSegment(startTs - 2400e3, 1800, { R2_mid: zone(1800, 0, 0, 0, 0, 0) }, { omitCounts }),
+        'sintetis__00000000': herdSegment(startTs, 600, {
+          R1_near: zone(180, 120, 20, 60, 160, 60), R2_mid: zone(90, 40, 10, 100, 300, 60), R3_far: zone(0, 0, 0, 30, 510, 60) }, { omitCounts })
+      }
     };
   }
   function emitHerd(generationId) {
