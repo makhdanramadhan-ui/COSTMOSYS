@@ -38,17 +38,19 @@ const server = http.createServer((req, res) => {
     const jsonHeaders = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
     if (liveMode === 'offline') { req.socket.destroy(); return; }
     if (!token || liveMode === '401') { res.writeHead(401, jsonHeaders); res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ error: 'unauthorized' })); return; }
-    if (liveMode === '503') { res.writeHead(503, jsonHeaders); res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ error: 'busy' })); return; }
+    if (liveMode === '503') { res.writeHead(503, jsonHeaders); res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ error: 'busy', reason: 'viewer_limit_reached', viewers: 1, maxViewers: 1 })); return; }
     if (asset === 'live/status.json') {
-      const connected = liveMode !== 'disconnected';
+      const connected = liveMode !== 'disconnected' && liveMode !== 'starting';
       const now = Date.now();
       const payload = {
-        ok: true,
+        ok: connected,
         fps: connected ? 4.5 : 0,
         analysedFps: connected ? 1.0 : 0,
         counts: connected ? { cow_standing: 3, cow_lying: 2, person: 1 } : { cow_standing: 0, cow_lying: 0, person: 0 },
         cameraConnected: connected,
-        lastFrameTs: connected ? now : now - 30000,
+        lastFrameTs: liveMode === 'starting' ? 0 : (connected ? now : now - 30000),
+        viewers: 0,
+        maxViewers: 1,
         lastFirebaseWrite: { status: 200, ts: now - 15000 }
       };
       res.writeHead(200, jsonHeaders);

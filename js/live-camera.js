@@ -100,28 +100,47 @@
       analysedFps: finiteNonNeg(raw.analysedFps),
       counts,
       lastFrameTs: finiteNonNeg(raw.lastFrameTs),
+      viewers: intNonNeg(raw.viewers),
+      maxViewers: intNonNeg(raw.maxViewers),
       lastFirebaseWrite: lfw,
       error: typeof raw.error === 'string' ? raw.error : null
     };
   }
 
+  function formatBusyDetail(maxViewers) {
+    const n = intNonNeg(maxViewers) || 1;
+    return `Siaran langsung hanya bisa ditonton ${n} orang sekaligus; coba lagi sebentar.`;
+  }
+
   function resolveErrorState(httpStatus, body) {
-    if (httpStatus === 503 || body?.error === 'busy') {
+    if (httpStatus === 503 || body?.error === 'busy' || body?.reason === 'viewer_limit_reached') {
       return {
         code: 'busy',
         pillText: 'PENONTON PENUH',
         pillKind: 'neutral',
-        message: 'Penonton penuh',
+        message: 'Kamera sedang ditonton pengguna lain',
+        detail: formatBusyDetail(body?.maxViewers),
         needsTokenRefresh: false
       };
     }
-    if (httpStatus === 401) {
+    if (httpStatus === 401 || httpStatus === 403) {
       return {
         code: 'unauthorized',
-        pillText: 'TIDAK TERSEDIA',
+        pillText: 'SESI KEDALUWARSA',
         pillKind: 'neutral',
-        message: 'Kamera live tidak tersedia',
+        message: 'Sesi login tidak valid',
+        detail: 'Sesi login Anda tidak berlaku atau kedaluwarsa. Muat ulang halaman.',
         needsTokenRefresh: true
+      };
+    }
+    if (!httpStatus || httpStatus === 0 || httpStatus === 502 || httpStatus === 504) {
+      return {
+        code: 'unreachable',
+        pillText: 'TIDAK TERJANGKAU',
+        pillKind: 'neutral',
+        message: 'PC kandang tidak terjangkau',
+        detail: 'PC kandang atau layanan kamera belum dapat dihubungi; mungkin sedang mati atau tidak ada internet.',
+        needsTokenRefresh: false
       };
     }
     return {
@@ -129,6 +148,7 @@
       pillText: 'TIDAK TERSEDIA',
       pillKind: 'neutral',
       message: 'Kamera live tidak tersedia',
+      detail: 'Layanan kamera kandang mengembalikan respons yang tidak valid.',
       needsTokenRefresh: false
     };
   }
@@ -185,6 +205,7 @@
     let pillText = 'TIDAK AKTIF';
     let pillKind = 'neutral';
     let message = 'Masuk untuk melihat umpan kamera kandang.';
+    let detail = '';
     let backoffAttempt = 0;
     let runId = 0;
     let pollTimer = null;
@@ -207,13 +228,14 @@
         pillText,
         pillKind,
         message,
+        detail,
         streamUrl,
         streamLoaded,
         status
       });
     }
 
-    function stopStream(nextMode, nextPill, nextMessage, keepStatus = false) {
+    function stopStream(nextMode, nextPill, nextMessage, keepStatus = false, nextDetail = '') {
       runId++;
       clearTimers();
       active = false;
@@ -223,6 +245,7 @@
       pillText = nextPill;
       pillKind = 'neutral';
       message = nextMessage;
+      detail = nextDetail;
       if (!keepStatus) status = null;
       emit();
     }
@@ -303,10 +326,11 @@
       if (!nextToken) {
         streamUrl = null;
         streamLoaded = false;
-        mode = 'error';
-        pillText = 'TIDAK TERSEDIA';
+        mode = 'unauthorized';
+        pillText = 'SESI KEDALUWARSA';
         pillKind = 'neutral';
-        message = 'Kamera live tidak tersedia';
+        message = 'Sesi login tidak valid';
+        detail = 'Sesi login Anda tidak berlaku atau kedaluwarsa. Muat ulang halaman.';
         emit();
         scheduleRetry(generation);
         return;
@@ -321,6 +345,7 @@
         pillText = 'MENGHUBUNGKAN…';
         pillKind = 'neutral';
         message = 'Memperbarui sesi kamera live…';
+        detail = '';
         emit();
       }
     }
@@ -334,10 +359,11 @@
         streamUrl = null;
         streamLoaded = false;
         status = null;
-        mode = 'error';
-        pillText = 'TIDAK TERSEDIA';
+        mode = 'unauthorized';
+        pillText = 'SESI KEDALUWARSA';
         pillKind = 'neutral';
-        message = 'Kamera live tidak tersedia';
+        message = 'Sesi login tidak valid';
+        detail = 'Sesi login Anda tidak berlaku atau kedaluwarsa. Muat ulang halaman.';
         emit();
         scheduleRetry(generation);
         return;
@@ -371,20 +397,22 @@
         pillText = err.pillText;
         pillKind = err.pillKind;
         message = err.message;
+        detail = err.detail;
         emit();
         scheduleRetry(generation);
         return;
       }
 
       const parsed = parseStatus(result.body);
-      if (!parsed || !parsed.ok) {
+      if (!parsed) {
         streamUrl = null;
         streamLoaded = false;
-        status = parsed;
+        status = null;
         mode = 'unavailable';
         pillText = 'TIDAK TERSEDIA';
         pillKind = 'neutral';
         message = 'Kamera live tidak tersedia';
+        detail = 'Layanan kamera kandang mengembalikan respons yang tidak valid.';
         emit();
         scheduleRetry(generation);
         return;
@@ -396,12 +424,34 @@
       if (!parsed.cameraConnected) {
         streamUrl = null;
         streamLoaded = false;
-        mode = 'disconnected';
-        pillText = 'TERPUTUS';
-        pillKind = 'neutral';
-        message = 'Kamera live tidak tersedia';
+        if (!parsed.lastFrameTs) {
+          mode = 'starting';
+          pillText = 'MEMULAI…';
+          pillKind = 'neutral';
+          message = 'Layanan kamera sedang dimulai';
+          detail = 'Layanan kamera baru berjalan dan belum menerima frame pertama.';
+        } else {
+          mode = 'disconnected';
+          pillText = 'KAMERA TERPUTUS';
+          pillKind = 'neutral';
+          message = 'CCTV belum terhubung ke PC kandang';
+          detail = 'Model sedang berjalan, tetapi kamera CCTV belum terhubung ke PC kandang.';
+        }
         emit();
         schedulePoll(generation);
+        return;
+      }
+
+      if (!streamLoaded && parsed.viewers !== null && parsed.maxViewers !== null && parsed.viewers >= parsed.maxViewers) {
+        streamUrl = null;
+        streamLoaded = false;
+        mode = 'busy';
+        pillText = 'PENONTON PENUH';
+        pillKind = 'neutral';
+        message = 'Kamera sedang ditonton pengguna lain';
+        detail = formatBusyDetail(parsed.maxViewers);
+        emit();
+        scheduleRetry(generation);
         return;
       }
 
@@ -413,11 +463,13 @@
         pillText = 'MENGHUBUNGKAN…';
         pillKind = 'neutral';
         message = 'Menghubungkan kamera live…';
+        detail = '';
       } else if (streamLoaded) {
         mode = 'live';
         pillText = 'LIVE';
         pillKind = 'normal';
         message = '';
+        detail = '';
       }
       emit();
       schedulePoll(generation);
@@ -431,7 +483,7 @@
         return;
       }
       if (paused) {
-        stopStream('paused', 'DIJEDA', 'Kamera live dijeda untuk menghemat bandwidth.', true);
+        stopStream('paused', 'DIJEDA', 'Kamera live dijeda', true, 'Kamera live dijeda untuk menghemat bandwidth.');
         return;
       }
       if (!isPanelVisible() || !isDocumentVisible()) {
@@ -445,6 +497,7 @@
       pillText = 'MENGHUBUNGKAN…';
       pillKind = 'neutral';
       message = 'Menghubungkan kamera live…';
+      detail = '';
       emit();
       pollStatus(generation, false);
     }
@@ -457,6 +510,7 @@
       pillText = 'LIVE';
       pillKind = 'normal';
       message = '';
+      detail = '';
       emit();
     }
 
@@ -470,19 +524,40 @@
       pillText = 'TIDAK TERSEDIA';
       pillKind = 'neutral';
       message = 'Kamera live tidak tersedia';
+      detail = 'Memeriksa status layanan kamera kandang…';
       emit();
 
       if (!canStream()) return;
       if (currentToken) {
         const probe = await fetchStatus(currentToken, generation);
         if (probe.aborted || generation !== runId || !canStream()) return;
-        if (probe.httpStatus === 503 || probe.httpStatus === 401) {
+        if (!probe.ok) {
           const err = resolveErrorState(probe.httpStatus, probe.body);
           mode = err.code;
           pillText = err.pillText;
           pillKind = err.pillKind;
           message = err.message;
+          detail = err.detail;
           emit();
+        } else {
+          const parsed = parseStatus(probe.body);
+          if (parsed && parsed.viewers !== null && parsed.maxViewers !== null && parsed.viewers >= parsed.maxViewers) {
+            mode = 'busy';
+            pillText = 'PENONTON PENUH';
+            pillKind = 'neutral';
+            message = 'Kamera sedang ditonton pengguna lain';
+            detail = formatBusyDetail(parsed.maxViewers);
+            emit();
+          } else if (parsed && !parsed.cameraConnected) {
+            mode = parsed.lastFrameTs ? 'disconnected' : 'starting';
+            pillText = parsed.lastFrameTs ? 'KAMERA TERPUTUS' : 'MEMULAI…';
+            pillKind = 'neutral';
+            message = parsed.lastFrameTs ? 'CCTV belum terhubung ke PC kandang' : 'Layanan kamera sedang dimulai';
+            detail = parsed.lastFrameTs
+              ? 'Model sedang berjalan, tetapi kamera CCTV belum terhubung ke PC kandang.'
+              : 'Layanan kamera baru berjalan dan belum menerima frame pertama.';
+            emit();
+          }
         }
       }
       scheduleRetry(generation);

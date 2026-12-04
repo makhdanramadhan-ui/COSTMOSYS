@@ -1605,18 +1605,8 @@ function renderLiveCam(state){
     img.hidden = true;
     if (img.hasAttribute('src')) img.removeAttribute('src');
   }
-  $('liveCamFallbackTitle').textContent = state.mode === 'busy'
-    ? 'Penonton penuh'
-    : state.mode === 'paused'
-      ? 'Kamera live dijeda'
-      : state.mode === 'connecting'
-        ? 'Menghubungkan kamera live…'
-        : 'Kamera live tidak tersedia';
-  $('liveCamFallbackDetail').textContent = state.mode === 'busy'
-    ? 'Batas penonton bersamaan telah tercapai. Mencoba lagi secara otomatis.'
-    : state.mode === 'unavailable' || state.mode === 'error' || state.mode === 'disconnected' || state.mode === 'unauthorized'
-      ? 'Layanan kamera kandang belum terjangkau saat ini.'
-      : state.message || '';
+  $('liveCamFallbackTitle').textContent = state.message || 'Kamera live tidak tersedia';
+  $('liveCamFallbackDetail').textContent = state.detail || '';
   const allowed = Boolean(fbConnected && hasAccess('monitor'));
   const toggleBtn = $('btnLiveCamToggle');
   toggleBtn.disabled = !allowed;

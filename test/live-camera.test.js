@@ -95,9 +95,22 @@ test('status parser and formatter use project labels and handle malformed data',
   assert.equal(parts.updatedText, 'Pembaruan 17:20:05 WIB');
 
   assert.equal(Live.parseStatus(null), null);
-  assert.equal(Live.resolveErrorState(503, { error: 'busy' }).message, 'Penonton penuh');
-  assert.equal(Live.resolveErrorState(401, {}).needsTokenRefresh, true);
-  assert.equal(Live.resolveErrorState(0, null).message, 'Kamera live tidak tersedia');
+  const busyErr = Live.resolveErrorState(503, { error: 'busy', maxViewers: 1 });
+  assert.equal(busyErr.code, 'busy');
+  assert.equal(busyErr.pillText, 'PENONTON PENUH');
+  assert.equal(busyErr.message, 'Kamera sedang ditonton pengguna lain');
+  assert.match(busyErr.detail, /1 orang sekaligus/);
+
+  const authErr = Live.resolveErrorState(401, {});
+  assert.equal(authErr.code, 'unauthorized');
+  assert.equal(authErr.pillText, 'SESI KEDALUWARSA');
+  assert.equal(authErr.message, 'Sesi login tidak valid');
+  assert.equal(authErr.needsTokenRefresh, true);
+
+  const netErr = Live.resolveErrorState(0, null);
+  assert.equal(netErr.code, 'unreachable');
+  assert.equal(netErr.pillText, 'TIDAK TERJANGKAU');
+  assert.equal(netErr.message, 'PC kandang tidak terjangkau');
 });
 
 test('controller makes zero requests when signed out and connects when signed in and visible', async () => {
@@ -234,20 +247,71 @@ test('controller refreshes token proactively before expiry and handles 401/503/o
   assert.equal(states.at(-1).streamUrl, `https://desktop-stbes5q.tail0c62af.ts.net/live/stream.mjpg?token=${encodeURIComponent(token2)}`);
   ctrl.onStreamLoad();
 
-  // Stream error followed by 503 probe shows Penonton penuh and clears streamUrl
+  // Stream error followed by 503 probe shows Kamera sedang ditonton pengguna lain and clears streamUrl
   httpMode = '503';
   await ctrl.onStreamError();
   assert.equal(states.at(-1).streamUrl, null);
-  assert.equal(states.at(-1).message, 'Penonton penuh');
+  assert.equal(states.at(-1).mode, 'busy');
+  assert.equal(states.at(-1).message, 'Kamera sedang ditonton pengguna lain');
 
-  // Network error shows Kamera live tidak tersedia with exponential backoff timers
+  // Network error shows PC kandang tidak terjangkau with exponential backoff timers
   httpMode = 'network_error';
   await timers.runNext();
   await new Promise(r => setImmediate(r));
   assert.equal(states.at(-1).streamUrl, null);
-  assert.equal(states.at(-1).message, 'Kamera live tidak tersedia');
+  assert.equal(states.at(-1).mode, 'unreachable');
+  assert.equal(states.at(-1).message, 'PC kandang tidak terjangkau');
   const retryDelays = timers.pending().map(t => t.ms);
   assert.ok(retryDelays.includes(4000));
+
+  ctrl.destroy();
+});
+
+test('controller distinguishes starting, disconnected, and 200 status viewers >= maxViewers', async () => {
+  const timers = fakeTimers();
+  const states = [];
+  const now = 1_700_000_000_000;
+  const token = makeJwt({ exp: Math.floor(now / 1000) + 3600 });
+  let statusPayload = { ok: false, cameraConnected: false, lastFrameTs: 0, viewers: 0, maxViewers: 1 };
+
+  const ctrl = Live.createController({
+    baseUrl: 'https://desktop-stbes5q.tail0c62af.ts.net',
+    getToken: async () => token,
+    isSignedIn: () => true,
+    isPanelVisible: () => true,
+    isDocumentVisible: () => true,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      async json() { return statusPayload; }
+    }),
+    onState: s => states.push(s),
+    now: () => now,
+    setTimer: timers.setTimer,
+    clearTimer: timers.clearTimer
+  });
+
+  ctrl.sync();
+  await new Promise(r => setImmediate(r));
+  assert.equal(states.at(-1).mode, 'starting');
+  assert.equal(states.at(-1).pillText, 'MEMULAI…');
+  assert.equal(states.at(-1).message, 'Layanan kamera sedang dimulai');
+
+  statusPayload = { ok: false, cameraConnected: false, lastFrameTs: now - 30000, viewers: 0, maxViewers: 1 };
+  await timers.runNext();
+  await new Promise(r => setImmediate(r));
+  assert.equal(states.at(-1).mode, 'disconnected');
+  assert.equal(states.at(-1).pillText, 'KAMERA TERPUTUS');
+  assert.equal(states.at(-1).message, 'CCTV belum terhubung ke PC kandang');
+
+  statusPayload = { ok: true, cameraConnected: true, lastFrameTs: now, viewers: 1, maxViewers: 1 };
+  await timers.runNext();
+  await new Promise(r => setImmediate(r));
+  assert.equal(states.at(-1).mode, 'busy');
+  assert.equal(states.at(-1).pillText, 'PENONTON PENUH');
+  assert.equal(states.at(-1).message, 'Kamera sedang ditonton pengguna lain');
+  assert.match(states.at(-1).detail, /1 orang sekaligus/);
+  assert.equal(states.at(-1).streamUrl, null);
 
   ctrl.destroy();
 });
