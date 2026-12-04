@@ -10,7 +10,7 @@
   <script>
   try { document.documentElement.dataset.theme = localStorage.getItem('scs_theme') === 'dark' ? 'dark' : 'light'; } catch {}
   </script>
-  <link rel="stylesheet" href="css/style.css?v=62" />
+  <link rel="stylesheet" href="css/style.css?v=63" />
 </head>
 <body>
 <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -300,6 +300,17 @@
         </article>
         <div id="herdZones" class="herd-zones" aria-label="Durasi per zona"></div>
       </section>
+      <section id="herdStallsSection" class="card herd-stalls-section" data-page="herd" aria-labelledby="herdStallsTitle" hidden>
+        <div class="herd-stalls-head">
+          <div>
+            <h2 id="herdStallsTitle">Per sapi</h2>
+            <span class="metric-source">Identitas tetap per kandang (indikator berbaring rendah bersifat sementara)</span>
+          </div>
+          <span id="herdStallsPill" class="status-pill neutral">BELUM ADA DATA</span>
+        </div>
+        <p id="herdStallsEmpty" class="hint">Belum ada data identitas per sapi pada tanggal ini.</p>
+        <div id="herdStallsGrid" class="herd-stalls-grid" aria-label="Ringkasan per sapi"></div>
+      </section>
       <section class="herd-feed-section" data-page="herd" aria-label="Status umpan dan ekspor" hidden>
         <article class="card herd-status" aria-labelledby="herdStatusTitle">
           <h2 id="herdStatusTitle">Status umpan pengamatan</h2>
@@ -378,7 +389,7 @@
 <script src="js/access.js?v=44"></script>
 <script src="js/control.js?v=43"></script>
 <script src="js/telemetry.js?v=45"></script>
-<script src="js/herd.js?v=5"></script>
+<script src="js/herd.js?v=6"></script>
 <script src="js/config.js?v=43"></script>
 <script src="js/live-camera.js?v=2"></script>
 <script src="js/firebase-public.js?v=42"></script>
@@ -396,7 +407,7 @@ window.addEventListener('error', function (e) {
 }, true);
 </script>
 <script type="module" src="js/firebase.js?v=47"></script>
-<script src="js/app.js?v=56"></script>
+<script src="js/app.js?v=57"></script>
 <script src="js/admin.js?v=47"></script>
 </body>
 </html>

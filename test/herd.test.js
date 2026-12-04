@@ -394,6 +394,9 @@ test('STRESS_CONFIG exposes provisional constants aligned to 6-day Firebase wind
     minBaselineDays: 5,
     minCurrentObservedMinutes: 30,
     standingShareDelta: 0.20,
+    stallMinObservedS: 1800,
+    stallMinHerdPeers: 3,
+    stallLyingBelowMedianShare: 0.25,
     provisional: true
   });
 });
@@ -588,4 +591,50 @@ test('postureSummary handles fresh, rounding (2.5 -> 3), zero cows, stale >3 min
   assert.equal(zeroSamples.pill, 'BELUM ADA DATA HITUNGAN');
   assert.equal(zeroSamples.standing, null);
   assert.equal(zeroSamples.lying, null);
+});
+
+test('stallSummary aggregates per-cow hours and flags lying clearly below herd median only when observed enough', () => {
+  const now = Date.UTC(2026, 11, 4, 10, 0, 0);
+  const seg = (startOffsetS, windowS, stalls) => ({
+    schemaVersion: 1,
+    video: 'live_rtsp_stream1',
+    windowStartTs: now - startOffsetS * 1000,
+    windowEndTs: now - (startOffsetS - windowS) * 1000,
+    startLocal: new Date(now - startOffsetS * 1000 + 7 * 3600e3).toISOString().slice(0, 19) + '.000+07:00',
+    tzOffsetH: 7,
+    windowS,
+    samples: 100,
+    ts: now,
+    boundary: 'exact',
+    zones: { Kamera_Kandang: { durationsS: { standing: windowS, lying: 0, mixed: 0, partial: 0, unobserved: 0, gap: 0 } } },
+    stallVersion: 1,
+    stalls
+  });
+  const dayKey = new Date(now - 3600e3 + 7 * 3600e3).toISOString().slice(0, 10);
+  const mkStall = (label, obs, stand, lie, posture) => ({
+    label, name: '', observedS: obs, standingS: stand, lyingS: lie,
+    unobservedS: Math.max(0, 3600 - obs), latestPosture: posture, lastSeenTs: now - 5000
+  });
+  const days = {
+    [dayKey]: {
+      r1: seg(3600, 3600, {
+        S01: mkStall('Sapi 1', 3600, 1440, 2160, 'lying'),
+        S02: mkStall('Sapi 2', 3600, 1440, 2160, 'standing'),
+        S03: mkStall('Sapi 3', 3600, 1440, 2160, 'lying'),
+        S04: mkStall('Sapi 4', 300, 290, 10, 'standing'),
+        S08: mkStall('Sapi 8', 3600, 3420, 180, 'standing')
+      })
+    }
+  };
+  const v = H.view(days, now);
+  const s = H.stallSummary(v, { dayKey, nowMs: now });
+  assert.equal(s.available, true);
+  assert.equal(s.cows.length, 5);
+  assert.equal(s.flaggedCount, 1);
+  const s08 = s.cows.find(c => c.id === 'S08');
+  const s04 = s.cows.find(c => c.id === 'S04');
+  assert.equal(s08.flagged, true);
+  assert.equal(s04.flagged, false);
+  assert.equal(s08.standingHours, 0.95);
+  assert.equal(s08.lyingHours, 0.05);
 });

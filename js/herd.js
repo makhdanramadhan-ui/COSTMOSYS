@@ -19,6 +19,9 @@
     minBaselineDays: 5,
     minCurrentObservedMinutes: 30,
     standingShareDelta: 0.20,
+    stallMinObservedS: 1800,
+    stallMinHerdPeers: 3,
+    stallLyingBelowMedianShare: 0.25,
     provisional: true
   });
   const BLOCK_LABELS = ['00:00-06:00', '06:00-12:00', '12:00-18:00', '18:00-24:00'];
@@ -70,6 +73,33 @@
       cowSecondsLying: cs.lying,
       personSeconds: raw.personSeconds
     };
+  }
+
+  function parseStalls(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.stallVersion !== 1) return null;
+    const src = raw.stalls;
+    if (!src || typeof src !== 'object' || Array.isArray(src)) return null;
+    const out = {};
+    for (const id of Object.keys(src).sort()) {
+      if (!/^S\d{2,3}$/.test(id)) continue;
+      const item = src[id];
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      if (!seconds(item.observedS) || !seconds(item.standingS) || !seconds(item.lyingS) || !seconds(item.unobservedS)) continue;
+      const posture = item.latestPosture === 'standing' || item.latestPosture === 'lying' ? item.latestPosture : 'unobserved';
+      const lastSeenTs = finite(item.lastSeenTs) && item.lastSeenTs >= 0 ? item.lastSeenTs : 0;
+      out[id] = {
+        id,
+        label: typeof item.label === 'string' && item.label.trim() ? item.label.trim() : id,
+        name: typeof item.name === 'string' ? item.name.trim() : '',
+        observedS: item.observedS,
+        standingS: item.standingS,
+        lyingS: item.lyingS,
+        unobservedS: item.unobservedS,
+        latestPosture: posture,
+        lastSeenTs
+      };
+    }
+    return Object.keys(out).length ? out : null;
   }
 
   function zoneOf(raw) {
@@ -127,7 +157,8 @@
     return { runId, day: dayKey, startTs: start, endTs: end, windowS, ts, boundary, samples, personFrames,
       video: typeof raw.video === 'string' ? raw.video : '', zones,
       countsVersion: Number.isInteger(raw.countsVersion) ? raw.countsVersion : null,
-      countData: parseCountData(raw) };
+      countData: parseCountData(raw),
+      stalls: parseStalls(raw) };
   }
 
   function supersedes(candidate, current) {
@@ -150,7 +181,7 @@
       const node = days[dayKey];
       const day = { day: dayKey, segments: 0, windowS: 0, invalid: 0, unknownBoundary: 0,
         superseded: 0, overlapDropped: 0, personFrames: 0, samples: 0,
-        firstStartTs: null, lastEndTs: null, zones: {} };
+        firstStartTs: null, lastEndTs: null, zones: {}, stalls: {} };
       if (!node || typeof node !== 'object' || Array.isArray(node)) {
         day.invalid = 1;
         result.invalidSegments++;
@@ -192,7 +223,8 @@
       for (const segment of kept.sort((a, b) => a.startTs - b.startTs || (a.runId < b.runId ? -1 : 1))) {
         if (!latestWindow || segment.endTs > latestWindow.endTs || (segment.endTs === latestWindow.endTs && supersedes(segment, latestWindow))) {
           latestWindow = { day: dayKey, startTs: segment.startTs, endTs: segment.endTs, windowS: segment.windowS,
-            ts: segment.ts, runId: segment.runId, samples: segment.samples, countsVersion: segment.countsVersion, countData: segment.countData };
+            ts: segment.ts, runId: segment.runId, samples: segment.samples, countsVersion: segment.countsVersion, countData: segment.countData,
+            stalls: segment.stalls };
         }
         day.segments++;
         day.windowS += segment.windowS;
@@ -217,6 +249,26 @@
           if (segment.startTs < target.firstStartTs) target.firstStartTs = segment.startTs;
           if (segment.endTs > target.lastEndTs) target.lastEndTs = segment.endTs;
           for (const [reason, value] of Object.entries(zone.reasonsS)) target.reasonsS[reason] = (target.reasonsS[reason] || 0) + value;
+        }
+        if (segment.stalls) {
+          for (const [id, st] of Object.entries(segment.stalls)) {
+            const target = day.stalls[id] || (day.stalls[id] = {
+              id, label: st.label, name: st.name, observedS: 0, standingS: 0, lyingS: 0,
+              unobservedS: 0, windowS: 0, latestPosture: 'unobserved', lastSeenTs: 0, lastEndTs: 0
+            });
+            target.observedS += st.observedS;
+            target.standingS += st.standingS;
+            target.lyingS += st.lyingS;
+            target.unobservedS += st.unobservedS;
+            target.windowS += segment.windowS;
+            if (st.lastSeenTs > target.lastSeenTs) target.lastSeenTs = st.lastSeenTs;
+            if (segment.endTs >= target.lastEndTs) {
+              target.lastEndTs = segment.endTs;
+              target.label = st.label;
+              target.name = st.name;
+              target.latestPosture = st.latestPosture;
+            }
+          }
         }
       }
       for (const target of Object.values(day.zones)) {
@@ -640,9 +692,65 @@
     };
   }
 
+  function stallSummary(herdView, { dayKey = null, nowMs = Date.now() } = {}) {
+    const day = dayKey && herdView?.days
+      ? herdView.days.find(d => d.day === dayKey)
+      : (herdView?.days?.length ? herdView.days[herdView.days.length - 1] : null);
+    if (!day || !day.stalls || !Object.keys(day.stalls).length) {
+      return { available: false, day: day?.day || null, cows: [], medianLyingShare: null, flaggedCount: 0 };
+    }
+    const lw = herdView?.latestWindow || null;
+    const isFresh = Boolean(lw && lw.ageMs <= PERSON_STALE_AFTER_MS && lw.ageMs >= -600000);
+    const cows = Object.keys(day.stalls).sort().map(id => {
+      const st = day.stalls[id];
+      const liveStall = isFresh && lw?.stalls ? lw.stalls[id] : null;
+      const currentPosture = liveStall ? liveStall.latestPosture : 'unobserved';
+      const lyingShare = st.observedS > 0 ? st.lyingS / st.observedS : null;
+      return {
+        id,
+        label: st.label,
+        name: st.name,
+        displayName: st.name || st.label,
+        currentPosture,
+        standingS: r1(st.standingS),
+        lyingS: r1(st.lyingS),
+        observedS: r1(st.observedS),
+        standingHours: Math.round((st.standingS / 3600) * 100) / 100,
+        lyingHours: Math.round((st.lyingS / 3600) * 100) / 100,
+        observedPct: st.windowS > 0 ? Math.min(100, Math.round((1000 * st.observedS) / st.windowS) / 10) : 0,
+        lyingShare,
+        lastSeenTs: st.lastSeenTs,
+        ageMs: st.lastSeenTs > 0 ? nowMs - st.lastSeenTs : null,
+        flagged: false
+      };
+    });
+    const eligible = cows
+      .filter(c => c.observedS >= STRESS_CONFIG.stallMinObservedS && c.lyingShare !== null)
+      .map(c => c.lyingShare)
+      .sort((a, b) => a - b);
+    let medianLyingShare = null;
+    if (eligible.length >= STRESS_CONFIG.stallMinHerdPeers) {
+      const mid = Math.floor(eligible.length / 2);
+      medianLyingShare = eligible.length % 2 ? eligible[mid] : (eligible[mid - 1] + eligible[mid]) / 2;
+      for (const c of cows) {
+        if (c.observedS >= STRESS_CONFIG.stallMinObservedS && c.lyingShare !== null) {
+          c.flagged = c.lyingShare <= medianLyingShare - STRESS_CONFIG.stallLyingBelowMedianShare;
+        }
+      }
+    }
+    return {
+      available: true,
+      day: day.day,
+      cows,
+      medianLyingShare,
+      flaggedCount: cows.filter(c => c.flagged).length
+    };
+  }
+
   return {
     view,
     postureSummary,
+    stallSummary,
     listDays,
     summarizeBlocks,
     toCsv,

@@ -124,6 +124,26 @@
       seg.cowSeconds = extra?.cowSeconds || { standing: 2368.0, lying: 192.0 };
       seg.personSeconds = extra?.personSeconds ?? 96.0;
       seg.countsVersion = 1;
+      const stalls = {};
+      const endTs = startTs + windowS * 1000;
+      for (let i = 1; i <= 10; i++) {
+        const id = `S${String(i).padStart(2, '0')}`;
+        const obs = i === 4 ? Math.round(windowS * 0.4) : windowS;
+        const lie = i === 8 ? Math.round(obs * 0.05) : Math.round(obs * 0.55);
+        const stand = Math.max(0, obs - lie);
+        stalls[id] = {
+          label: `Sapi ${i}`,
+          name: '',
+          observedS: obs,
+          standingS: stand,
+          lyingS: lie,
+          unobservedS: Math.max(0, windowS - obs),
+          latestPosture: i === 4 ? 'unobserved' : (i % 3 === 0 ? 'lying' : 'standing'),
+          lastSeenTs: endTs - (i === 4 ? 120000 : 1000)
+        };
+      }
+      seg.stallVersion = 1;
+      seg.stalls = stalls;
     }
     return seg;
   }

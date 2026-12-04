@@ -498,6 +498,58 @@ function renderHerdPerson(state){
   setPill('herdPersonPill', 'TERKINI', 'normal');
   detailEl.textContent = `Rata-rata ${NUM_ID.format(lw.countData.personMean)} orang · ${formatHerdWindowRange(lw.startTs, lw.endTs, lw.ageMs)}`;
 }
+function renderHerdStalls(state, dayKey){
+  const grid = $('herdStallsGrid'), empty = $('herdStallsEmpty'), pill = $('herdStallsPill');
+  if (!grid || !empty || !pill) return;
+  grid.replaceChildren();
+  const nowMs = window.SCSFirebase?.now() || Date.now();
+  const summary = state === 'fresh' || state === 'stale'
+    ? SCSHerd.stallSummary(herdView, { dayKey, nowMs })
+    : { available: false, cows: [], flaggedCount: 0 };
+  if (!summary.available) {
+    empty.hidden = false;
+    setPill('herdStallsPill', state === 'checking' ? 'MEMERIKSA UMPAN' : 'BELUM ADA DATA', 'neutral');
+    return;
+  }
+  empty.hidden = true;
+  if (summary.flaggedCount > 0) {
+    setPill('herdStallsPill', `${summary.flaggedCount} PERLU PANTAU`, 'warn');
+  } else {
+    setPill('herdStallsPill', `${summary.cows.length} SAPI`, 'normal');
+  }
+  const postureLabel = p => p === 'standing' ? 'Berdiri' : p === 'lying' ? 'Berbaring' : 'Tidak teramati';
+  for (const cow of summary.cows) {
+    const card = document.createElement('article');
+    card.className = 'stall-card';
+    if (cow.flagged) card.dataset.flagged = 'true';
+    const head = document.createElement('div');
+    head.className = 'stall-card-head';
+    const title = document.createElement('span');
+    title.className = 'stall-card-title';
+    title.textContent = cow.displayName;
+    const statusBadge = document.createElement('span');
+    statusBadge.className = 'status-pill ' + (cow.flagged ? 'warn' : cow.currentPosture === 'unobserved' ? 'neutral' : 'normal');
+    statusBadge.textContent = cow.flagged ? 'BERBARING RENDAH' : postureLabel(cow.currentPosture).toUpperCase();
+    head.append(title, statusBadge);
+    const metrics = document.createElement('div');
+    metrics.className = 'stall-card-metrics';
+    const addM = (k, v) => { const d = document.createElement('div'); const s = document.createElement('span'); s.textContent = k + ' '; const b = document.createElement('b'); b.textContent = v; d.append(s, b); metrics.append(d); };
+    addM('Berdiri', `${NUM_ID.format(cow.standingHours)} jam`);
+    addM('Berbaring', `${NUM_ID.format(cow.lyingHours)} jam`);
+    addM('Teramati', `${NUM_ID.format(cow.observedPct)}%`);
+    addM('Postur', postureLabel(cow.currentPosture));
+    const foot = document.createElement('div');
+    foot.className = 'stall-card-foot';
+    const idSpan = document.createElement('span');
+    idSpan.className = 'stall-card-id';
+    idSpan.textContent = cow.id;
+    const seenSpan = document.createElement('span');
+    seenSpan.textContent = cow.lastSeenTs > 0 ? `Terakhir ${formatStamp(cow.lastSeenTs)}` : 'Belum terlihat';
+    foot.append(idSpan, seenSpan);
+    card.append(head, metrics, foot);
+    grid.append(card);
+  }
+}
 function renderHerd(){
   herdView = herdFailed ? SCSHerd.view(null) : SCSHerd.view(herdDays, window.SCSFirebase?.now() || Date.now());
   $('herdSynthetic').hidden = !window.SCS_SYNTHETIC;
@@ -519,7 +571,7 @@ function renderHerd(){
   document.querySelectorAll('.herd-quality').forEach(n => n.remove());
   if (!live){
     select.replaceChildren(); selectedHerdDay = null;
-    renderHerdPosture(state); renderHerdPerson(state); syncHerdExportControls();
+    renderHerdPosture(state); renderHerdPerson(state); renderHerdStalls(state, null); syncHerdExportControls();
     return;
   }
   const days = herdView.days.filter(d => Object.keys(d.zones).length).slice().reverse();
@@ -529,6 +581,7 @@ function renderHerd(){
   select.value = selectedHerdDay;
   renderHerdPosture(state);
   renderHerdPerson(state);
+  renderHerdStalls(state, selectedHerdDay);
   syncHerdExportControls();
   const day = days.find(d => d.day === selectedHerdDay);
   const add = (label, value) => { const s = document.createElement('span'); s.append(label + ' '); const b = document.createElement('b'); b.textContent = value; s.append(b); meta.append(s); };
