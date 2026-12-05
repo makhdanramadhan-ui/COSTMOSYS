@@ -587,7 +587,7 @@ function renderCowStallDetail(cow, summary) {
 }
 
 function renderCowStalls(state, dayKey){
-  const grid = $('cowStallGrid'), empty = $('cowStallEmpty'), pill = $('cowStallPill'), note = $('cowStallPersonNote');
+  const grid = $('cowStallGrid'), empty = $('cowStallEmpty'), pill = $('cowStallPill'), badges = $('cowStallBadges'), note = $('cowStallPersonNote');
   if (!grid || !empty || !pill) return;
   grid.replaceChildren();
   const nowMs = window.SCSFirebase?.now() || Date.now();
@@ -605,22 +605,40 @@ function renderCowStalls(state, dayKey){
     note.hidden = !summary.personPresent;
     note.textContent = summary.personPresent ? 'Terdeteksi orang di kandang pada jendela ini — postur berdiri dapat dipengaruhi kehadiran petugas, bukan semata-mata beban panas.' : '';
   }
+  const setStallBadges = items => {
+    if (!badges) {
+      if (items.length) setPill('cowStallPill', items[0][0], items[0][1]);
+      return;
+    }
+    badges.replaceChildren();
+    items.forEach(([text, kind], idx) => {
+      const span = document.createElement('span');
+      if (idx === 0) span.id = 'cowStallPill';
+      span.className = 'status-pill ' + kind;
+      span.textContent = text;
+      badges.append(span);
+    });
+  };
+  const beratCount = summary.cows.filter(c => c.category === 'Indikasi Berat').length;
   if (state === 'checking') {
-    setPill('cowStallPill', 'MEMERIKSA UMPAN', 'neutral');
+    setStallBadges([['MEMERIKSA UMPAN', 'neutral']]);
   } else if (summary.postureSource === 'no_feed') {
-    setPill('cowStallPill', 'BELUM ADA UMPAN', 'neutral');
+    setStallBadges([['BELUM ADA UMPAN', 'neutral']]);
   } else if (summary.isStale) {
-    setPill('cowStallPill', 'DATA LAMA', 'neutral');
+    setStallBadges([['DATA LAMA', 'neutral']]);
   } else if (summary.sensorStatus === 'waiting') {
-    setPill('cowStallPill', 'MENUNGGU SENSOR', 'neutral');
+    setStallBadges([['MENUNGGU SENSOR', 'neutral']]);
   } else if (summary.sensorStatus === 'no_sensor_data') {
-    setPill('cowStallPill', 'TANPA DATA SENSOR', 'neutral');
-  } else if (summary.flaggedCount > 0) {
-    setPill('cowStallPill', `${summary.flaggedCount} PERLU PANTAU`, 'waspada');
+    setStallBadges([['TANPA DATA SENSOR', 'neutral']]);
+  } else if (beratCount > 0 || summary.flaggedCount > 0) {
+    const items = [];
+    if (beratCount > 0) items.push([`${beratCount} INDIKASI BERAT`, 'bahaya']);
+    if (summary.flaggedCount > 0) items.push([`${summary.flaggedCount} BERBARING RENDAH`, 'waspada']);
+    setStallBadges(items);
   } else if (summary.postureSource === 'live') {
-    setPill('cowStallPill', 'KAMERA LIVE', 'normal');
+    setStallBadges([['KAMERA LIVE', 'normal']]);
   } else {
-    setPill('cowStallPill', `${summary.cows.length} SAPI`, 'normal');
+    setStallBadges([[`${summary.cows.length} SAPI`, 'normal']]);
   }
   empty.hidden = true;
   const postureLabel = p => p === 'standing' ? 'Berdiri' : p === 'lying' ? 'Berbaring' : p === 'stale' ? 'Data lama' : p === 'no_feed' ? 'Belum Ada Umpan' : 'Kurang Terlihat';
@@ -657,11 +675,13 @@ function renderCowStalls(state, dayKey){
     const cat = document.createElement('span');
     cat.className = 'cow-stall-cat';
     cat.textContent = cow.category;
-    const pos = document.createElement('span');
-    pos.className = 'cow-stall-posture';
-    pos.textContent = postureLabel(cow.posture);
-
-    card.append(name, box, score, cat, pos);
+    card.append(name, box, score, cat);
+    if (cow.posture === 'standing' || cow.posture === 'lying') {
+      const pos = document.createElement('span');
+      pos.className = 'cow-stall-posture';
+      pos.textContent = postureLabel(cow.posture);
+      card.append(pos);
+    }
     card.addEventListener('click', () => {
       selectedStallId = selectedStallId === cow.id ? null : cow.id;
       renderCowStalls(herdState(), selectedHerdDay);

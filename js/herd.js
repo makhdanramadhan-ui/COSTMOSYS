@@ -773,22 +773,25 @@
   }
 
   const DEFAULT_ROSTER = [
-    { id: 'S04', label: 'Sapi 4', centroidX: 220 },
-    { id: 'S03', label: 'Sapi 3', centroidX: 257.5 },
-    { id: 'S02', label: 'Sapi 2', centroidX: 385 },
-    { id: 'S05', label: 'Sapi 5', centroidX: 562.5 },
-    { id: 'S01', label: 'Sapi 1', centroidX: 585 },
-    { id: 'S06', label: 'Sapi 6', centroidX: 765 },
-    { id: 'S07', label: 'Sapi 7', centroidX: 957.5 },
-    { id: 'S08', label: 'Sapi 8', centroidX: 1332.5 },
-    { id: 'S09', label: 'Sapi 9', centroidX: 1670 },
-    { id: 'S10', label: 'Sapi 10', centroidX: 1860 }
-  ].map((item, idx, arr) => ({
-    id: item.id,
-    label: item.label,
-    dsIdeal: (idx / Math.max(1, arr.length - 1)) * 5,
-    dhtIdeal: (idx / Math.max(1, arr.length - 1)) * 3
-  }));
+    { id: 'S01', label: 'Sapi 1', centroidX: 585, spatialOrder: 4 },
+    { id: 'S02', label: 'Sapi 2', centroidX: 385, spatialOrder: 2 },
+    { id: 'S03', label: 'Sapi 3', centroidX: 257.5, spatialOrder: 1 },
+    { id: 'S04', label: 'Sapi 4', centroidX: 220, spatialOrder: 0 },
+    { id: 'S05', label: 'Sapi 5', centroidX: 562.5, spatialOrder: 3 },
+    { id: 'S06', label: 'Sapi 6', centroidX: 765, spatialOrder: 5 },
+    { id: 'S07', label: 'Sapi 7', centroidX: 957.5, spatialOrder: 6 },
+    { id: 'S08', label: 'Sapi 8', centroidX: 1332.5, spatialOrder: 7 },
+    { id: 'S09', label: 'Sapi 9', centroidX: 1670, spatialOrder: 8 },
+    { id: 'S10', label: 'Sapi 10', centroidX: 1860, spatialOrder: 9 }
+  ].map((item, _idx, arr) => {
+    const pos = arr.length > 1 ? item.spatialOrder / (arr.length - 1) : 0;
+    return {
+      id: item.id,
+      label: item.label,
+      dsIdeal: pos * 5,
+      dhtIdeal: pos * 3
+    };
+  });
 
   function defaultThi(tempC, rhPct) {
     return (1.8 * tempC + 32) - (0.55 - 0.0055 * rhPct) * (1.8 * tempC - 26);
@@ -950,7 +953,11 @@
         posture = st && (st.latestPosture === 'standing' || st.latestPosture === 'lying') ? st.latestPosture : 'unobserved';
       } else {
         const lwSt = lw?.stalls?.[id];
-        posture = lwSt && (lwSt.latestPosture === 'standing' || lwSt.latestPosture === 'lying') ? lwSt.latestPosture : 'unobserved';
+        const rawP = lwSt && (lwSt.latestPosture === 'standing' || lwSt.latestPosture === 'lying') ? lwSt.latestPosture : 'unobserved';
+        const stallLastSeen = lwSt && finite(lwSt.lastSeenTs) && lwSt.lastSeenTs > 0 ? lwSt.lastSeenTs : 0;
+        const stallAgeMs = stallLastSeen > 0 ? nowMs - stallLastSeen : null;
+        const stallStale = rawP !== 'unobserved' && stallAgeMs !== null && (stallAgeMs > PERSON_STALE_AFTER_MS || stallAgeMs < -600000);
+        posture = stallStale ? 'stale' : rawP;
       }
 
       const st = dayStalls[id] || null;

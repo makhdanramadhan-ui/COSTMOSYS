@@ -1112,6 +1112,7 @@ button.btn, a.btn { transition: color 260ms ease, background-color 260ms ease, b
 }
 .cow-stall-section { display: grid; gap: 16px; }
 .cow-stall-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 14px; }
+.cow-stall-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cow-stall-head h2 { margin: 0 0 2px; font-size: 20px; letter-spacing: -.02em; }
 .cow-stall-note { margin: 0; padding: 10px 14px; border: 1px solid var(--stall-ringan-border); border-radius: 10px; background: var(--stall-ringan-bg); color: var(--stall-ringan-txt); font-size: 13.5px; line-height: 1.55; }
 .cow-stall-grid { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 10px; }

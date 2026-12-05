@@ -784,4 +784,25 @@ test('computeCowStalls computes scores, handles dead channels, offline sensor, h
   const noFeed = H.computeCowStalls({ roster, herdView: null, dayKey: todayWib, nowMs: now });
   assert.equal(noFeed.postureSource, 'no_feed');
   assert.equal(noFeed.cows[0].category, 'Belum Ada Umpan');
+
+  const mixedStaleDays = {
+    [todayWib]: {
+      rMix: mkSeg(now - 30e3, 1800, {
+        S01: mkStall('S01', 1800, 900, 900, 'standing', now - 30e3),
+        S02: mkStall('S02', 1800, 200, 1600, 'lying', now - H.PERSON_STALE_AFTER_MS - 60e3)
+      }, 0)
+    }
+  };
+  const mixedStale = H.computeCowStalls({
+    roster: roster.slice(0, 2),
+    herdView: H.view(mixedStaleDays, now),
+    dayKey: todayWib,
+    telemetry: { online: true, s: [28, 28, 28, 28, 28, 28], h: [65, 65, 65, 65] },
+    nowMs: now
+  });
+  assert.equal(mixedStale.cows[0].posture, 'standing');
+  assert.ok(mixedStale.cows[0].score !== null);
+  assert.equal(mixedStale.cows[1].posture, 'stale');
+  assert.equal(mixedStale.cows[1].category, 'Data Lama');
+  assert.equal(mixedStale.cows[1].score, null);
 });
