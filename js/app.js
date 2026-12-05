@@ -582,7 +582,7 @@ function renderCowStallDetail(cow, summary) {
   }
   const mapNote = document.createElement('p');
   mapNote.className = 'cow-stall-detail-note';
-  mapNote.textContent = 'Pemetaan sensor per petak bersifat sementara mengikuti urutan kiri-ke-kanan kamera. Ini indikator risiko stres panas, bukan diagnosis kesehatan.';
+  mapNote.textContent = 'Pemetaan sensor mengikuti posisi kanan-ke-kiri kamera (ESP kiri di sisi kanan kamera, ESP kanan di sisi kiri kamera). Ini indikator risiko stres panas, bukan diagnosis kesehatan.';
   detail.append(mapNote);
 }
 
@@ -622,9 +622,19 @@ function renderCowStalls(state, dayKey){
   const beratCount = summary.cows.filter(c => c.category === 'Indikasi Berat').length;
   if (state === 'checking') {
     setStallBadges([['MEMERIKSA UMPAN', 'neutral']]);
-  } else if (summary.postureSource === 'no_feed') {
-    setStallBadges([['BELUM ADA UMPAN', 'neutral']]);
-  } else if (summary.isStale) {
+    empty.textContent = 'Memeriksa umpan pengamatan…';
+    empty.hidden = false;
+    renderCowStallDetail(null, summary);
+    return;
+  }
+  if (!summary.hasStallData) {
+    setStallBadges([['MENUNGGU DATA PETAK', 'neutral']]);
+    empty.textContent = 'Menunggu data petak dari PC kandang.';
+    empty.hidden = false;
+    renderCowStallDetail(null, summary);
+    return;
+  }
+  if (summary.isStale) {
     setStallBadges([['DATA LAMA', 'neutral']]);
   } else if (summary.sensorStatus === 'waiting') {
     setStallBadges([['MENUNGGU SENSOR', 'neutral']]);

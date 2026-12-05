@@ -773,16 +773,16 @@
   }
 
   const DEFAULT_ROSTER = [
-    { id: 'S01', label: 'Sapi 1', centroidX: 585, spatialOrder: 4 },
-    { id: 'S02', label: 'Sapi 2', centroidX: 385, spatialOrder: 2 },
-    { id: 'S03', label: 'Sapi 3', centroidX: 257.5, spatialOrder: 1 },
-    { id: 'S04', label: 'Sapi 4', centroidX: 220, spatialOrder: 0 },
-    { id: 'S05', label: 'Sapi 5', centroidX: 562.5, spatialOrder: 3 },
-    { id: 'S06', label: 'Sapi 6', centroidX: 765, spatialOrder: 5 },
-    { id: 'S07', label: 'Sapi 7', centroidX: 957.5, spatialOrder: 6 },
-    { id: 'S08', label: 'Sapi 8', centroidX: 1332.5, spatialOrder: 7 },
-    { id: 'S09', label: 'Sapi 9', centroidX: 1670, spatialOrder: 8 },
-    { id: 'S10', label: 'Sapi 10', centroidX: 1860, spatialOrder: 9 }
+    { id: 'S01', label: 'Sapi 1', centroidX: 585, spatialOrder: 5 },
+    { id: 'S02', label: 'Sapi 2', centroidX: 385, spatialOrder: 7 },
+    { id: 'S03', label: 'Sapi 3', centroidX: 257.5, spatialOrder: 8 },
+    { id: 'S04', label: 'Sapi 4', centroidX: 220, spatialOrder: 9 },
+    { id: 'S05', label: 'Sapi 5', centroidX: 562.5, spatialOrder: 6 },
+    { id: 'S06', label: 'Sapi 6', centroidX: 765, spatialOrder: 4 },
+    { id: 'S07', label: 'Sapi 7', centroidX: 957.5, spatialOrder: 3 },
+    { id: 'S08', label: 'Sapi 8', centroidX: 1332.5, spatialOrder: 2 },
+    { id: 'S09', label: 'Sapi 9', centroidX: 1670, spatialOrder: 1 },
+    { id: 'S10', label: 'Sapi 10', centroidX: 1860, spatialOrder: 0 }
   ].map((item, _idx, arr) => {
     const pos = arr.length > 1 ? item.spatialOrder / (arr.length - 1) : 0;
     return {
@@ -909,8 +909,11 @@
     const liveStalls = liveStatus && liveStatus.stalls && typeof liveStatus.stalls === 'object' ? liveStatus.stalls : null;
     const liveActive = !isHistoryDay && Boolean(liveStatus && liveStatus.cameraConnected && liveStalls && Object.keys(liveStalls).length > 0);
     const hasFeed = liveActive || Boolean(herdView && herdView.present && day);
-    const isStale = !liveActive && !isHistoryDay && Boolean(hasFeed && (!lw || lw.ageMs > PERSON_STALE_AFTER_MS || lw.ageMs < -600000));
-    const postureSource = liveActive ? 'live' : (!hasFeed ? 'no_feed' : (isStale ? 'stale' : (isHistoryDay ? 'history' : 'herd')));
+    const hasDayStalls = Boolean(day && day.stalls && Object.keys(day.stalls).length > 0);
+    const hasWindowStalls = Boolean(lw && lw.stalls && Object.keys(lw.stalls).length > 0);
+    const hasStallData = liveActive || (isHistoryDay ? hasDayStalls : (hasDayStalls || hasWindowStalls));
+    const isStale = !liveActive && !isHistoryDay && hasStallData && Boolean(hasFeed && (!lw || lw.ageMs > PERSON_STALE_AFTER_MS || lw.ageMs < -600000));
+    const postureSource = liveActive ? 'live' : (!hasFeed ? 'no_feed' : (!hasStallData ? 'no_stall_data' : (isStale ? 'stale' : (isHistoryDay ? 'history' : 'herd'))));
     const personPresent = liveActive
       ? ((liveStatus.counts?.person || 0) > 0)
       : (isHistoryDay
@@ -944,6 +947,7 @@
 
       let posture = 'unobserved';
       if (!hasFeed) posture = 'no_feed';
+      else if (!hasStallData) posture = 'no_stall_data';
       else if (isStale) posture = 'stale';
       else if (liveActive) {
         const rawP = liveStalls[id];
@@ -980,6 +984,8 @@
       let tone = 'neutral';
       if (posture === 'no_feed') {
         category = 'Belum Ada Umpan';
+      } else if (posture === 'no_stall_data') {
+        category = 'Menunggu data petak';
       } else if (posture === 'stale') {
         category = 'Data Lama';
       } else if (posture === 'unobserved') {
@@ -1030,6 +1036,7 @@
     return {
       day: targetDay,
       isHistoryDay,
+      hasStallData,
       postureSource,
       sensorStatus,
       isStale,

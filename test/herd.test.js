@@ -806,3 +806,90 @@ test('computeCowStalls computes scores, handles dead channels, offline sensor, h
   assert.equal(mixedStale.cows[1].category, 'Data Lama');
   assert.equal(mixedStale.cows[1].score, null);
 });
+
+test('computeCowStalls mirrors sensor mapping right-to-left and reports waiting state when no stall data exists', () => {
+  const now = Date.UTC(2026, 11, 5, 5, 0, 0);
+  const todayWib = new Date(now + 7 * 3600e3).toISOString().slice(0, 10);
+  const mkStall = (id, posture) => ({
+    label: `Sapi ${Number(id.slice(1))}`,
+    observedS: 1800,
+    standingS: posture === 'standing' ? 1800 : 0,
+    lyingS: posture === 'lying' ? 1800 : 0,
+    unobservedS: 0,
+    latestPosture: posture,
+    lastSeenTs: now - 30e3
+  });
+  const allStalls = {};
+  for (let i = 1; i <= 10; i++) {
+    const id = `S${String(i).padStart(2, '0')}`;
+    allStalls[id] = mkStall(id, 'standing');
+  }
+  const withStalls = H.view({
+    [todayWib]: {
+      r1: {
+        schemaVersion: 1,
+        video: 'live_rtsp_stream1',
+        windowStartTs: now - 1830e3,
+        windowEndTs: now - 30e3,
+        startLocal: new Date(now - 1830e3 + 7 * 3600e3).toISOString().slice(0, 19) + '.000+07:00',
+        tzOffsetH: 7,
+        windowS: 1800,
+        samples: 100,
+        ts: now - 30e3,
+        boundary: 'exact',
+        zones: { Kamera_Kandang: { durationsS: { standing: 1800, lying: 0, mixed: 0, partial: 0, unobserved: 0, gap: 0 } } },
+        stallVersion: 1,
+        stalls: allStalls
+      }
+    }
+  }, now);
+  const mapped = H.computeCowStalls({
+    herdView: withStalls,
+    dayKey: todayWib,
+    telemetry: { online: true, s: [24, 25, 26, 27, 28, 29], h: [60, 65, 70, 75] },
+    nowMs: now
+  });
+  assert.equal(mapped.hasStallData, true);
+  assert.deepEqual(mapped.cows.map(c => c.id), ['S01', 'S02', 'S03', 'S04', 'S05', 'S06', 'S07', 'S08', 'S09', 'S10']);
+  const byId = Object.fromEntries(mapped.cows.map(c => [c.id, c]));
+  assert.equal(byId.S10.dsLabel, 'DS1');
+  assert.equal(byId.S10.dhtLabel, 'DHT1');
+  assert.equal(byId.S09.dsLabel, 'DS2');
+  assert.equal(byId.S09.dhtLabel, 'DHT1');
+  assert.equal(byId.S08.dsLabel, 'DS2');
+  assert.equal(byId.S08.dhtLabel, 'DHT2');
+  assert.equal(byId.S01.dsLabel, 'DS4');
+  assert.equal(byId.S01.dhtLabel, 'DHT3');
+  assert.equal(byId.S04.dsLabel, 'DS6');
+  assert.equal(byId.S04.dhtLabel, 'DHT4');
+
+  const withoutStalls = H.view({
+    [todayWib]: {
+      rOldRuntime: {
+        schemaVersion: 1,
+        video: 'live_rtsp_stream1',
+        windowStartTs: now - 1830e3,
+        windowEndTs: now - 30e3,
+        startLocal: new Date(now - 1830e3 + 7 * 3600e3).toISOString().slice(0, 19) + '.000+07:00',
+        tzOffsetH: 7,
+        windowS: 1800,
+        samples: 100,
+        ts: now - 30e3,
+        boundary: 'exact',
+        zones: { Kamera_Kandang: { durationsS: { standing: 1800, lying: 0, mixed: 0, partial: 0, unobserved: 0, gap: 0 } } }
+      }
+    }
+  }, now);
+  const waiting = H.computeCowStalls({
+    herdView: withoutStalls,
+    dayKey: todayWib,
+    liveStatus: { cameraConnected: true, counts: { cow_standing: 5, cow_lying: 2, person: 0 }, stalls: null },
+    telemetry: { online: true, s: [28, 28, 28, 28, 28, 28], h: [65, 65, 65, 65] },
+    nowMs: now
+  });
+  assert.equal(waiting.hasStallData, false);
+  assert.equal(waiting.postureSource, 'no_stall_data');
+  assert.equal(waiting.cows[0].posture, 'no_stall_data');
+  assert.equal(waiting.cows[0].category, 'Menunggu data petak');
+  assert.equal(waiting.cows[0].score, null);
+});
