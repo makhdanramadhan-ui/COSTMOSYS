@@ -647,3 +647,141 @@ test('stallSummary aggregates per-cow hours and flags lying clearly below herd m
   assert.equal(staleSum.isStale, true);
   assert.equal(staleSum.cows[0].currentPosture, 'stale');
 });
+
+test('computeCowStalls computes scores, handles dead channels, offline sensor, history days, unobserved, person, and stale data', () => {
+  const now = Date.UTC(2026, 11, 5, 5, 0, 0);
+  const todayWib = new Date(now + 7 * 3600e3).toISOString().slice(0, 10);
+  const prevDay = new Date(now - 86400e3 + 7 * 3600e3).toISOString().slice(0, 10);
+  const olderDay = new Date(now - 2 * 86400e3 + 7 * 3600e3).toISOString().slice(0, 10);
+  const mkSeg = (endTs, windowS, stalls, personFrames = 0) => ({
+    schemaVersion: 1,
+    video: 'live_rtsp_stream1',
+    windowStartTs: endTs - windowS * 1000,
+    windowEndTs: endTs,
+    startLocal: new Date(endTs - windowS * 1000 + 7 * 3600e3).toISOString().slice(0, 19) + '.000+07:00',
+    tzOffsetH: 7,
+    windowS,
+    samples: 100,
+    person: { framesWithPerson: personFrames, samplesTotal: 100 },
+    ts: endTs,
+    boundary: 'exact',
+    zones: { Kamera_Kandang: { durationsS: { standing: windowS, lying: 0, mixed: 0, partial: 0, unobserved: 0, gap: 0 } } },
+    stallVersion: 1,
+    stalls
+  });
+  const mkStall = (id, obs, stand, lie, posture, lastSeenTs) => ({
+    label: `Sapi ${Number(id.slice(1))}`,
+    observedS: obs,
+    standingS: stand,
+    lyingS: lie,
+    unobservedS: Math.max(0, 1800 - obs),
+    latestPosture: posture,
+    lastSeenTs
+  });
+  const roster = [
+    { id: 'S01', label: 'Sapi 1', dsIdeal: 2.222, dhtIdeal: 1.333 },
+    { id: 'S02', label: 'Sapi 2', dsIdeal: 1.111, dhtIdeal: 0.667 },
+    { id: 'S03', label: 'Sapi 3', dsIdeal: 0.556, dhtIdeal: 0.333 },
+    { id: 'S04', label: 'Sapi 4', dsIdeal: 0, dhtIdeal: 0 },
+    { id: 'S09', label: 'Sapi 9', dsIdeal: 4.444, dhtIdeal: 2.667 }
+  ];
+  const herdDays = {
+    [todayWib]: {
+      r1: mkSeg(now - 30e3, 1800, {
+        S01: mkStall('S01', 1800, 900, 900, 'standing', now - 30e3),
+        S02: mkStall('S02', 1800, 200, 1600, 'lying', now - 30e3),
+        S03: mkStall('S03', 1800, 1000, 800, 'standing', now - 30e3),
+        S04: mkStall('S04', 200, 100, 100, 'unobserved', now - 120e3),
+        S09: mkStall('S09', 1800, 1750, 50, 'standing', now - 30e3)
+      }, 4)
+    },
+    [prevDay]: {
+      rPrev: mkSeg(now - 86400e3, 1800, {
+        S01: mkStall('S01', 1800, 900, 900, 'lying', now - 86400e3)
+      }, 0)
+    },
+    [olderDay]: {
+      rOld: mkSeg(now - 2 * 86400e3, 1800, {
+        S01: mkStall('S01', 1800, 900, 900, 'standing', now - 2 * 86400e3)
+      }, 0)
+    }
+  };
+  const hv = H.view(herdDays, now);
+  const full = H.computeCowStalls({
+    roster,
+    herdView: hv,
+    dayKey: todayWib,
+    telemetry: { online: true, s: [21.5, 25.0, 28.0, 30.5, 34.0, 37.0], h: [55, 62, 72, 82] },
+    nowMs: now
+  });
+  assert.equal(full.personPresent, true);
+  assert.equal(full.sensorStatus, 'ok');
+  const byId = Object.fromEntries(full.cows.map(c => [c.id, c]));
+  assert.equal(byId.S02.category, 'Normal');
+  assert.equal(byId.S03.category, 'Indikasi Ringan');
+  assert.equal(byId.S01.category, 'Indikasi Sedang');
+  assert.equal(byId.S09.category, 'Indikasi Berat');
+  assert.equal(byId.S04.posture, 'unobserved');
+  assert.equal(byId.S04.category, 'Kurang Terlihat');
+  assert.equal(byId.S04.score, null);
+  assert.equal(byId.S09.flagged, true);
+
+  const liveOverride = H.computeCowStalls({
+    roster,
+    herdView: hv,
+    dayKey: todayWib,
+    liveStatus: { cameraConnected: true, stalls: { S04: 'standing' }, counts: { person: 0 } },
+    telemetry: { online: true, s: [21.5, 25.0, 28.0, 30.5, 34.0, 37.0], h: [55, 62, 72, 82] },
+    nowMs: now
+  });
+  assert.equal(liveOverride.postureSource, 'live');
+  assert.equal(liveOverride.personPresent, false);
+  assert.equal(liveOverride.cows.find(c => c.id === 'S04').posture, 'standing');
+
+  const tempOnly = H.computeCowStalls({
+    roster,
+    herdView: hv,
+    dayKey: todayWib,
+    telemetry: { online: true, s: [null, null, 30.0, null, null, null], h: [null, null, null, null] },
+    nowMs: now
+  });
+  const tS01 = tempOnly.cows.find(c => c.id === 'S01');
+  assert.equal(tS01.dsLabel, 'DS3');
+  assert.equal(tS01.climateMode, 'temp_only');
+  assert.equal(tS01.score, 65);
+
+  const offline = H.computeCowStalls({
+    roster,
+    herdView: hv,
+    dayKey: todayWib,
+    telemetry: { online: false, s: [30, 30, 30, 30, 30, 30], h: [70, 70, 70, 70] },
+    nowMs: now
+  });
+  assert.equal(offline.sensorStatus, 'waiting');
+  assert.equal(offline.cows.find(c => c.id === 'S01').category, 'Menunggu sensor');
+  assert.equal(offline.cows.find(c => c.id === 'S01').score, null);
+
+  const logs = [{ t: now - 86400e3, s: [23, 23, 23, 23, 23, 23], h: [55, 55, 55, 55] }];
+  const histWithLogs = H.computeCowStalls({ roster, herdView: hv, dayKey: prevDay, sensorLogs: logs, nowMs: now });
+  assert.equal(histWithLogs.sensorStatus, 'ok');
+  assert.equal(histWithLogs.cows.find(c => c.id === 'S01').category, 'Normal');
+
+  const histNoLogs = H.computeCowStalls({ roster, herdView: hv, dayKey: olderDay, sensorLogs: logs, nowMs: now });
+  assert.equal(histNoLogs.sensorStatus, 'no_sensor_data');
+  assert.equal(histNoLogs.cows.find(c => c.id === 'S01').category, 'Tanpa data sensor');
+
+  const stale = H.computeCowStalls({
+    roster,
+    herdView: H.view(herdDays, now + 3600e3),
+    dayKey: todayWib,
+    telemetry: { online: true, s: [30, 30, 30, 30, 30, 30], h: [70, 70, 70, 70] },
+    nowMs: now + 3600e3
+  });
+  assert.equal(stale.isStale, true);
+  assert.equal(stale.cows[0].posture, 'stale');
+  assert.equal(stale.cows[0].score, null);
+
+  const noFeed = H.computeCowStalls({ roster, herdView: null, dayKey: todayWib, nowMs: now });
+  assert.equal(noFeed.postureSource, 'no_feed');
+  assert.equal(noFeed.cows[0].category, 'Belum Ada Umpan');
+});

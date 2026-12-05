@@ -79,6 +79,17 @@
     return Number.isInteger(value) && value >= 0 ? value : null;
   }
 
+  function parseStallsMap(rawStalls) {
+    if (!rawStalls || typeof rawStalls !== 'object' || Array.isArray(rawStalls)) return null;
+    const out = {};
+    for (const [id, posture] of Object.entries(rawStalls)) {
+      if (/^S\d{2,3}$/.test(id) && (posture === 'standing' || posture === 'lying')) {
+        out[id] = posture;
+      }
+    }
+    return Object.keys(out).length ? out : null;
+  }
+
   function parseStatus(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     const rawCounts = raw.counts && typeof raw.counts === 'object' && !Array.isArray(raw.counts) ? raw.counts : {};
@@ -93,12 +104,21 @@
           ts: finiteNonNeg(raw.lastFirebaseWrite.ts)
         }
       : null;
+    const stalls = {};
+    if (raw.stalls && typeof raw.stalls === 'object' && !Array.isArray(raw.stalls)) {
+      for (const [id, val] of Object.entries(raw.stalls)) {
+        if (val === 'standing' || val === 'cow_standing') stalls[id] = 'standing';
+        else if (val === 'lying' || val === 'cow_lying') stalls[id] = 'lying';
+      }
+    }
     return {
       ok: raw.ok === true,
       cameraConnected: raw.cameraConnected === true,
       fps: finiteNonNeg(raw.fps),
       analysedFps: finiteNonNeg(raw.analysedFps),
       counts,
+      stalls: parseStallsMap(raw.stalls),
+      stalls,
       lastFrameTs: finiteNonNeg(raw.lastFrameTs),
       viewers: intNonNeg(raw.viewers),
       maxViewers: intNonNeg(raw.maxViewers),

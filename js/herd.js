@@ -181,7 +181,7 @@
       const node = days[dayKey];
       const day = { day: dayKey, segments: 0, windowS: 0, invalid: 0, unknownBoundary: 0,
         superseded: 0, overlapDropped: 0, personFrames: 0, samples: 0,
-        firstStartTs: null, lastEndTs: null, zones: {}, stalls: {} };
+        firstStartTs: null, lastEndTs: null, zones: {}, stalls: {}, countData: null };
       if (!node || typeof node !== 'object' || Array.isArray(node)) {
         day.invalid = 1;
         result.invalidSegments++;
@@ -220,10 +220,11 @@
         }
         kept.push(segment);
       }
+      let dayCountObsS = 0, dayStandCowS = 0, dayLieCowS = 0, dayPersonWeighted = 0, dayPersonMax = 0, dayHasCounts = false;
       for (const segment of kept.sort((a, b) => a.startTs - b.startTs || (a.runId < b.runId ? -1 : 1))) {
         if (!latestWindow || segment.endTs > latestWindow.endTs || (segment.endTs === latestWindow.endTs && supersedes(segment, latestWindow))) {
           latestWindow = { day: dayKey, startTs: segment.startTs, endTs: segment.endTs, windowS: segment.windowS,
-            ts: segment.ts, runId: segment.runId, samples: segment.samples, countsVersion: segment.countsVersion, countData: segment.countData,
+            ts: segment.ts, runId: segment.runId, samples: segment.samples, personFrames: segment.personFrames, countsVersion: segment.countsVersion, countData: segment.countData,
             stalls: segment.stalls };
         }
         day.segments++;
@@ -249,6 +250,18 @@
           if (segment.startTs < target.firstStartTs) target.firstStartTs = segment.startTs;
           if (segment.endTs > target.lastEndTs) target.lastEndTs = segment.endTs;
           for (const [reason, value] of Object.entries(zone.reasonsS)) target.reasonsS[reason] = (target.reasonsS[reason] || 0) + value;
+        }
+        if (segment.countData) {
+          const pz = primaryZoneOf(segment.zones);
+          const obsS = pz ? pz.durations.standing + pz.durations.lying + pz.durations.mixed : segment.windowS;
+          if (obsS > 0) {
+            dayHasCounts = true;
+            dayCountObsS += obsS;
+            dayStandCowS += segment.countData.cowSecondsStanding;
+            dayLieCowS += segment.countData.cowSecondsLying;
+            dayPersonWeighted += segment.countData.personMean * obsS;
+            if (segment.countData.personMax > dayPersonMax) dayPersonMax = segment.countData.personMax;
+          }
         }
         if (segment.stalls) {
           for (const [id, st] of Object.entries(segment.stalls)) {
@@ -277,6 +290,14 @@
         target.coveragePct = target.windowS > 0 ? r1(100 * target.observedS / target.windowS) : 0;
         target.partialPct = target.windowS > 0 ? r1(100 * target.partialS / target.windowS) : 0;
       }
+      if (dayHasCounts && dayCountObsS > 0) {
+        day.countData = {
+          cowStandingMean: Math.round((dayStandCowS / dayCountObsS) * 100) / 100,
+          cowLyingMean: Math.round((dayLieCowS / dayCountObsS) * 100) / 100,
+          personMean: Math.round((dayPersonWeighted / dayCountObsS) * 100) / 100,
+          personMax: dayPersonMax
+        };
+      }
       day.windowS = r1(day.windowS);
       if (!day.segments) {
         day.personFrames = null;
@@ -294,6 +315,7 @@
         windowS: latestWindow.windowS,
         ageMs: now - latestWindow.endTs,
         samples: latestWindow.samples,
+        personFrames: latestWindow.personFrames,
         countsVersion: latestWindow.countsVersion,
         countData: latestWindow.countData,
         stalls: latestWindow.stalls
@@ -750,10 +772,272 @@
     };
   }
 
+  const DEFAULT_ROSTER = [
+    { id: 'S04', label: 'Sapi 4', centroidX: 220 },
+    { id: 'S03', label: 'Sapi 3', centroidX: 257.5 },
+    { id: 'S02', label: 'Sapi 2', centroidX: 385 },
+    { id: 'S05', label: 'Sapi 5', centroidX: 562.5 },
+    { id: 'S01', label: 'Sapi 1', centroidX: 585 },
+    { id: 'S06', label: 'Sapi 6', centroidX: 765 },
+    { id: 'S07', label: 'Sapi 7', centroidX: 957.5 },
+    { id: 'S08', label: 'Sapi 8', centroidX: 1332.5 },
+    { id: 'S09', label: 'Sapi 9', centroidX: 1670 },
+    { id: 'S10', label: 'Sapi 10', centroidX: 1860 }
+  ].map((item, idx, arr) => ({
+    id: item.id,
+    label: item.label,
+    dsIdeal: (idx / Math.max(1, arr.length - 1)) * 5,
+    dhtIdeal: (idx / Math.max(1, arr.length - 1)) * 3
+  }));
+
+  function defaultThi(tempC, rhPct) {
+    return (1.8 * tempC + 32) - (0.55 - 0.0055 * rhPct) * (1.8 * tempC - 26);
+  }
+
+  function nearestSensor(values, idealIndex, prefix) {
+    if (!Array.isArray(values)) return { value: null, index: null, label: null, exact: false };
+    let bestIdx = null;
+    let bestDist = Infinity;
+    for (let k = 0; k < values.length; k++) {
+      if (!finite(values[k])) continue;
+      const dist = Math.abs(k - idealIndex);
+      if (dist < bestDist - 1e-9) {
+        bestDist = dist;
+        bestIdx = k;
+      }
+    }
+    if (bestIdx === null) return { value: null, index: null, label: null, exact: false };
+    return {
+      value: Math.round(values[bestIdx] * 10) / 10,
+      index: bestIdx,
+      label: `${prefix}${bestIdx + 1}`,
+      exact: Math.round(idealIndex) === bestIdx
+    };
+  }
+
+  function climatePointsFromThi(thi) {
+    if (thi <= 68) return 0;
+    if (thi < 72) return ((thi - 68) / 4) * 17.5;
+    if (thi < 79) return 17.5 + ((thi - 72) / 7) * 21;
+    if (thi < 89) return 38.5 + ((thi - 79) / 10) * 21;
+    return Math.min(70, 59.5 + ((thi - 89) / 7) * 10.5);
+  }
+
+  function climatePointsFromTemp(tempC) {
+    return Math.max(0, Math.min(70, ((tempC - 24) / 12) * 70));
+  }
+
+  function stressCategory(score) {
+    if (score <= 29) return { category: 'Normal', tone: 'normal' };
+    if (score <= 54) return { category: 'Indikasi Ringan', tone: 'ringan' };
+    if (score <= 79) return { category: 'Indikasi Sedang', tone: 'waspada' };
+    return { category: 'Indikasi Berat', tone: 'bahaya' };
+  }
+
+  function resolveDaySensorChannels(sensorLogs, targetDay) {
+    if (!Array.isArray(sensorLogs) || !targetDay) return null;
+    const sSum = [0, 0, 0, 0, 0, 0];
+    const sCnt = [0, 0, 0, 0, 0, 0];
+    const hSum = [0, 0, 0, 0];
+    const hCnt = [0, 0, 0, 0];
+    let matched = 0;
+    for (const row of sensorLogs) {
+      if (!row || !finite(row.t) || dayOf(row.t, 7) !== targetDay) continue;
+      matched++;
+      if (Array.isArray(row.s)) {
+        for (let i = 0; i < 6; i++) {
+          if (finite(row.s[i])) { sSum[i] += row.s[i]; sCnt[i]++; }
+        }
+      }
+      if (Array.isArray(row.h)) {
+        for (let i = 0; i < 4; i++) {
+          if (finite(row.h[i])) { hSum[i] += row.h[i]; hCnt[i]++; }
+        }
+      }
+    }
+    if (!matched) return null;
+    const s = sSum.map((sum, i) => sCnt[i] > 0 ? Math.round((sum / sCnt[i]) * 10) / 10 : null);
+    const h = hSum.map((sum, i) => hCnt[i] > 0 ? Math.round((sum / hCnt[i]) * 10) / 10 : null);
+    if (!s.some(finite)) return null;
+    return { s, h, sampleCount: matched };
+  }
+
+  function computeCowStalls({
+    roster = DEFAULT_ROSTER,
+    herdView = null,
+    dayKey = null,
+    liveStatus = null,
+    telemetry = null,
+    sensorLogs = null,
+    nowMs = Date.now(),
+    thiFn = defaultThi
+  } = {}) {
+    const todayWib = dayOf(nowMs, 7);
+    const targetDay = dayKey || herdView?.latest?.day || todayWib;
+    const isStaleLatest = Boolean(herdView?.stale === true && herdView?.latest?.day === targetDay);
+    const isHistoryDay = targetDay !== todayWib && !isStaleLatest;
+    const list = Array.isArray(roster) && roster.length ? roster : DEFAULT_ROSTER;
+    const m = list.length;
+
+    let s = [];
+    let h = [];
+    let sensorStatus = 'waiting';
+    if (!isHistoryDay) {
+      if (telemetry && telemetry.online) {
+        s = Array.isArray(telemetry.s) ? telemetry.s : [];
+        h = Array.isArray(telemetry.h) ? telemetry.h : [];
+        sensorStatus = s.some(finite) ? 'ok' : 'waiting';
+      } else {
+        sensorStatus = 'waiting';
+      }
+    } else {
+      const hist = resolveDaySensorChannels(sensorLogs, targetDay);
+      if (hist) {
+        s = hist.s;
+        h = hist.h;
+        sensorStatus = 'ok';
+      } else {
+        sensorStatus = 'no_sensor_data';
+      }
+    }
+
+    const day = herdView?.days?.find(d => d.day === targetDay) || null;
+    const lw = herdView?.latestWindow || null;
+    const liveStalls = liveStatus && liveStatus.stalls && typeof liveStatus.stalls === 'object' ? liveStatus.stalls : null;
+    const liveActive = !isHistoryDay && Boolean(liveStatus && liveStatus.cameraConnected && liveStalls && Object.keys(liveStalls).length > 0);
+    const hasFeed = liveActive || Boolean(herdView && herdView.present && day);
+    const isStale = !liveActive && !isHistoryDay && Boolean(hasFeed && (!lw || lw.ageMs > PERSON_STALE_AFTER_MS || lw.ageMs < -600000));
+    const postureSource = liveActive ? 'live' : (!hasFeed ? 'no_feed' : (isStale ? 'stale' : (isHistoryDay ? 'history' : 'herd')));
+    const personPresent = liveActive
+      ? ((liveStatus.counts?.person || 0) > 0)
+      : (isHistoryDay
+        ? ((day?.personFrames || 0) > 0)
+        : (!isStale && Boolean((lw?.countData?.personMax || 0) > 0 || (lw?.countData?.personMean || 0) > 0 || (lw?.personFrames || 0) > 0)));
+
+    const dayStalls = day?.stalls || {};
+    const eligibleShares = [];
+    for (const entry of list) {
+      const st = dayStalls[entry.id];
+      if (st && st.observedS >= STRESS_CONFIG.stallMinObservedS) {
+        eligibleShares.push(st.lyingS / st.observedS);
+      }
+    }
+    eligibleShares.sort((a, b) => a - b);
+    let medianLyingShare = null;
+    if (eligibleShares.length >= STRESS_CONFIG.stallMinHerdPeers) {
+      const mid = Math.floor(eligibleShares.length / 2);
+      medianLyingShare = eligibleShares.length % 2 ? eligibleShares[mid] : (eligibleShares[mid - 1] + eligibleShares[mid]) / 2;
+    }
+
+    const cows = list.map((entry, idx) => {
+      const id = entry.id;
+      const displayName = entry.label || id;
+      const dsIdeal = finite(entry.dsIdeal) ? entry.dsIdeal : (idx / Math.max(1, m - 1)) * 5;
+      const dhtIdeal = finite(entry.dhtIdeal) ? entry.dhtIdeal : (idx / Math.max(1, m - 1)) * 3;
+      const ds = sensorStatus === 'ok' ? nearestSensor(s, dsIdeal, 'DS') : { value: null, index: null, label: null, exact: false };
+      const dht = sensorStatus === 'ok' ? nearestSensor(h, dhtIdeal, 'DHT') : { value: null, index: null, label: null, exact: false };
+      const thi = ds.value !== null && dht.value !== null ? r1(thiFn(ds.value, dht.value)) : null;
+      const climateMode = ds.value !== null && dht.value !== null ? 'thi' : (ds.value !== null ? 'temp_only' : 'none');
+
+      let posture = 'unobserved';
+      if (!hasFeed) posture = 'no_feed';
+      else if (isStale) posture = 'stale';
+      else if (liveActive) {
+        const rawP = liveStalls[id];
+        posture = rawP === 'standing' || rawP === 'cow_standing' ? 'standing' : (rawP === 'lying' || rawP === 'cow_lying' ? 'lying' : 'unobserved');
+      } else if (isHistoryDay) {
+        const st = dayStalls[id];
+        posture = st && (st.latestPosture === 'standing' || st.latestPosture === 'lying') ? st.latestPosture : 'unobserved';
+      } else {
+        const lwSt = lw?.stalls?.[id];
+        posture = lwSt && (lwSt.latestPosture === 'standing' || lwSt.latestPosture === 'lying') ? lwSt.latestPosture : 'unobserved';
+      }
+
+      const st = dayStalls[id] || null;
+      const observedS = st ? r1(st.observedS) : 0;
+      const standingS = st ? r1(st.standingS) : 0;
+      const lyingS = st ? r1(st.lyingS) : 0;
+      const lyingShare = st && st.observedS > 0 ? st.lyingS / st.observedS : null;
+      const flagged = Boolean(
+        medianLyingShare !== null &&
+        st &&
+        st.observedS >= STRESS_CONFIG.stallMinObservedS &&
+        lyingShare !== null &&
+        lyingShare <= medianLyingShare - STRESS_CONFIG.stallLyingBelowMedianShare
+      );
+
+      let climatePts = null;
+      let posturePts = null;
+      let score = null;
+      let category = 'Belum Ada Umpan';
+      let tone = 'neutral';
+      if (posture === 'no_feed') {
+        category = 'Belum Ada Umpan';
+      } else if (posture === 'stale') {
+        category = 'Data Lama';
+      } else if (posture === 'unobserved') {
+        category = 'Kurang Terlihat';
+      } else if (sensorStatus === 'waiting') {
+        category = 'Menunggu sensor';
+      } else if (sensorStatus === 'no_sensor_data') {
+        category = 'Tanpa data sensor';
+      } else if (climateMode === 'none') {
+        category = isHistoryDay ? 'Tanpa data sensor' : 'Menunggu sensor';
+      } else {
+        climatePts = Math.round((climateMode === 'thi' ? climatePointsFromThi(thi) : climatePointsFromTemp(ds.value)) * 10) / 10;
+        posturePts = posture === 'standing' ? 30 : 6;
+        score = Math.max(0, Math.min(100, Math.round(climatePts + posturePts)));
+        const cat = stressCategory(score);
+        category = cat.category;
+        tone = cat.tone;
+      }
+
+      return {
+        id,
+        displayName,
+        posture,
+        score,
+        category,
+        tone,
+        climatePts,
+        posturePts,
+        tempC: ds.value,
+        dsLabel: ds.label,
+        dsExact: ds.exact,
+        rhPct: dht.value,
+        dhtLabel: dht.label,
+        dhtExact: dht.exact,
+        thi,
+        climateMode,
+        observedS,
+        standingS,
+        lyingS,
+        standingHours: Math.round((standingS / 3600) * 100) / 100,
+        lyingHours: Math.round((lyingS / 3600) * 100) / 100,
+        observedPct: st && st.windowS > 0 ? Math.min(100, Math.round((1000 * st.observedS) / st.windowS) / 10) : 0,
+        lastSeenTs: st ? st.lastSeenTs : 0,
+        flagged
+      };
+    });
+
+    return {
+      day: targetDay,
+      isHistoryDay,
+      postureSource,
+      sensorStatus,
+      isStale,
+      personPresent,
+      medianLyingShare,
+      flaggedCount: cows.filter(c => c.flagged).length,
+      cows
+    };
+  }
+
   return {
     view,
     postureSummary,
     stallSummary,
+    computeCowStalls,
     listDays,
     summarizeBlocks,
     toCsv,

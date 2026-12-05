@@ -10,7 +10,7 @@
   <script>
   try { document.documentElement.dataset.theme = localStorage.getItem('scs_theme') === 'dark' ? 'dark' : 'light'; } catch {}
   </script>
-  <link rel="stylesheet" href="css/style.css?v=63" />
+  <link rel="stylesheet" href="css/style.css?v=64" />
 </head>
 <body>
 <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -38,6 +38,7 @@
   <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol>
   <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/></symbol>
   <symbol id="i-user-add" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M19 7v6M16 10h6"/></symbol>
+  <symbol id="i-cow-topdown" viewBox="0 0 64 96"><path fill="var(--cow-coat)" stroke="var(--cow-outline)" stroke-width="2.2" stroke-linejoin="round" d="M23 13c-6 0-11 2.5-13.5 6.5 3.2 2.4 7.5 2.4 11.5.5v4.5c-4.5 5.5-7 14.5-7 28 0 15.5 4.2 28.5 11.5 32 3.2 1.4 9.8 1.4 13 0 7.3-3.5 11.5-16.5 11.5-32 0-13.5-2.5-22.5-7-28V20c4 1.9 8.3 1.9 11.5-.5C52 15.5 47 13 41 13c-2-4.2-5-6.5-9-6.5s-7 2.3-9 6.5Z"/><path fill="var(--cow-patch)" d="M25.5 9.5c2-1.6 11-1.6 13 0l-1.8 5.2h-9.4l-1.8-5.2ZM21 29c5.2 1.2 7.5 6.8 4.2 12.8-3.8 5.2-8.2 2.4-9.2-3-.8-5.2 1.2-10.6 5-9.8ZM42 42c4.4 2.8 5.4 11.5 2.2 17-3.8 5.2-10 3.2-10.2-3.2-.2-6.2 3.6-16.4 8-13.8ZM22 61c4.4 2.2 6.2 9.2 3.2 14.2-3.2 4.2-8 2-9-3.2-.8-5.2 1.8-12.2 5.8-11Z"/><path fill="none" stroke="var(--cow-outline)" stroke-width="2" stroke-linecap="round" d="M32 85.5c0 3.2 1.2 5.2 3 6.5"/></symbol>
 </svg>
 
 <div id="sessionPanel" class="session-notice" role="status" aria-live="polite" aria-busy="true"><span id="sessionMessage">Memulihkan sesi dengan aman…</span><a id="sessionRetry" class="btn small" href="./" hidden>Coba muat ulang</a></div>
@@ -262,6 +263,19 @@
           <p class="hint live-cam-note">Stream otomatis berhenti saat tab tidak aktif atau panel disembunyikan untuk menghemat unggahan kandang.</p>
         </article>
       </section>
+      <section id="cowStallSection" class="card cow-stall-section" data-page="herd" aria-labelledby="cowStallTitle" hidden>
+        <div class="cow-stall-head">
+          <div>
+            <h2 id="cowStallTitle">Per sapi</h2>
+            <p id="cowStallSource" class="metric-source">Skor indikasi stres per petak (70% iklim lokal + 30% postur) · klik petak untuk rincian</p>
+          </div>
+          <span id="cowStallPill" class="status-pill neutral">BELUM ADA DATA</span>
+        </div>
+        <p id="cowStallPersonNote" class="cow-stall-note" hidden></p>
+        <p id="cowStallEmpty" class="hint" hidden>Belum ada data per sapi.</p>
+        <div id="cowStallGrid" class="cow-stall-grid" aria-label="Deretan petak sapi"></div>
+        <div id="cowStallDetail" class="cow-stall-detail" aria-live="polite" hidden></div>
+      </section>
       <section class="grid herd-summary-grid" data-page="herd" aria-label="Ringkasan aktivitas sapi" hidden>
         <article id="herdPostureCard" class="card herd-posture-card" aria-labelledby="herdPostureTitle">
           <div class="metric-heading">
@@ -299,17 +313,6 @@
           <p class="cond-note">Tidak ada deteksi orang bukan bukti tidak ada orang. Jendela lebih lama dari 3 menit ditandai tidak terbaru.</p>
         </article>
         <div id="herdZones" class="herd-zones" aria-label="Durasi per zona"></div>
-      </section>
-      <section id="herdStallsSection" class="card herd-stalls-section" data-page="herd" aria-labelledby="herdStallsTitle" hidden>
-        <div class="herd-stalls-head">
-          <div>
-            <h2 id="herdStallsTitle">Per sapi</h2>
-            <span class="metric-source">Identitas tetap per kandang (indikator berbaring rendah bersifat sementara)</span>
-          </div>
-          <span id="herdStallsPill" class="status-pill neutral">BELUM ADA DATA</span>
-        </div>
-        <p id="herdStallsEmpty" class="hint">Belum ada data identitas per sapi pada tanggal ini.</p>
-        <div id="herdStallsGrid" class="herd-stalls-grid" aria-label="Ringkasan per sapi"></div>
       </section>
       <section class="herd-feed-section" data-page="herd" aria-label="Status umpan dan ekspor" hidden>
         <article class="card herd-status" aria-labelledby="herdStatusTitle">
@@ -389,9 +392,9 @@
 <script src="js/access.js?v=44"></script>
 <script src="js/control.js?v=43"></script>
 <script src="js/telemetry.js?v=45"></script>
-<script src="js/herd.js?v=6"></script>
-<script src="js/config.js?v=43"></script>
-<script src="js/live-camera.js?v=2"></script>
+<script src="js/herd.js?v=7"></script>
+<script src="js/config.js?v=44"></script>
+<script src="js/live-camera.js?v=3"></script>
 <script src="js/firebase-public.js?v=42"></script>
 <script>
 window.addEventListener('error', function (e) {
@@ -407,7 +410,7 @@ window.addEventListener('error', function (e) {
 }, true);
 </script>
 <script type="module" src="js/firebase.js?v=47"></script>
-<script src="js/app.js?v=57"></script>
+<script src="js/app.js?v=58"></script>
 <script src="js/admin.js?v=47"></script>
 </body>
 </html>

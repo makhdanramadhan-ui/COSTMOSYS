@@ -82,15 +82,21 @@
     const raw = { ts: t, measuredTs: t, controlPolicyVersion: scenario==='version2'?2:3, controlBasis: settings.controlBasis, leftOnline: true, leftAgeMs: 800 };
     const dsMissing = scenario === 'partial' ? [2, 5] : [];
     const rhMissing = scenario === 'partial' ? [3] : [];
+    const stallMixTemps = [21.5, 25.0, 28.0, 30.5, 34.0, 37.0];
+    const stallMixRh = [55.0, 62.0, 72.0, 82.0];
     let dsMask = 0, rhMask = 0, sum = 0, count = 0;
     for (let i = 0; i < 6; i++) {
-      const value = Math.round((baseTemp + (i - 2.5) * 0.28 + wave(t, i, 0.35, 21000)) * 10) / 10;
+      const value = scenario === 'stall-mix'
+        ? stallMixTemps[i]
+        : Math.round((baseTemp + (i - 2.5) * 0.28 + wave(t, i, 0.35, 21000)) * 10) / 10;
       raw['t' + (i + 1)] = dsMissing.includes(i) ? null : value;
       if (!dsMissing.includes(i)) { dsMask |= 1 << i; sum += value; count++; }
     }
     raw.validMask = dsMask; raw.validCount = count; raw.avg = count ? Math.round(sum / count * 100) / 100 : null;
     for (let i = 0; i < 4; i++) {
-      const value = Math.round((68 - i * 2.2 + wave(t, i + 3, 1.8, 30000)) * 10) / 10;
+      const value = scenario === 'stall-mix'
+        ? stallMixRh[i]
+        : Math.round((68 - i * 2.2 + wave(t, i + 3, 1.8, 30000)) * 10) / 10;
       raw['h' + (i + 1)] = rhMissing.includes(i) ? null : value;
       raw['d' + (i + 1)] = rhMissing.includes(i) ? null : Math.round((baseTemp + 0.6 - i * 0.2) * 10) / 10;
       if (!rhMissing.includes(i)) rhMask |= 1 << i;
@@ -133,12 +139,11 @@
         const stand = Math.max(0, obs - lie);
         stalls[id] = {
           label: `Sapi ${i}`,
-          name: '',
           observedS: obs,
           standingS: stand,
           lyingS: lie,
           unobservedS: Math.max(0, windowS - obs),
-          latestPosture: i === 4 ? 'unobserved' : (i % 3 === 0 ? 'lying' : 'standing'),
+          latestPosture: i === 4 ? 'unobserved' : (i % 2 === 0 ? 'lying' : 'standing'),
           lastSeenTs: endTs - (i === 4 ? 120000 : 1000)
         };
       }
@@ -179,7 +184,13 @@
       return out;
     }
     const omitCounts = herd === 'legacy';
-    return {
+    const olderStart = prevStart - 86400e3;
+    const olderDay = new Date(olderStart + 7 * 3600e3).toISOString().slice(0, 10);
+    const out = {
+      ...(scenario === 'stall-mix' ? {
+        [olderDay]: { 'sintetis_older__00000000': herdSegment(olderStart, 600, {
+          R1_near: zone(180, 120, 20, 60, 160, 60) }, { omitCounts }) }
+      } : {}),
       [prevDay]: { 'sintetis_prev__00000000': herdSegment(prevStart, 600, {
         R1_near: zone(150, 90, 20, 80, 200, 60) }, { omitCounts }) },
       [day]: {
@@ -188,6 +199,7 @@
           R1_near: zone(180, 120, 20, 60, 160, 60), R2_mid: zone(90, 40, 10, 100, 300, 60), R3_far: zone(0, 0, 0, 30, 510, 60) }, { omitCounts })
       }
     };
+    return out;
   }
   function emitHerd(generationId) {
     if (generationId !== generation || !user || !can('monitor')) return;
@@ -206,6 +218,10 @@
     emitHerd(sessionId);
     const rows = [];
     for (let i = 0; i < 40; i++) { const raw = sample(nowMs() - (i + 1) * 30000); if (raw) rows.push(SCSTelemetry.logRow(raw)); }
+    if (scenario === 'stall-mix') {
+      const prevRaw = sample(nowMs() - 86400e3);
+      if (prevRaw) rows.push(SCSTelemetry.logRow(prevRaw));
+    }
     callbacks.onSeedLogs?.(rows);
     timer = setInterval(() => emitTelemetry(sessionId), interval);
   }

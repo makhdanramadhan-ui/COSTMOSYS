@@ -9,7 +9,7 @@ let telemetry = null, sensorView = SCSTelemetry.view(null), transportConnected =
 const fmtValue = (value, digits = 1) => SCSTelemetry.finite(value) ? value.toFixed(digits) : '—';
 let lastUpdate = null;
 let sprinklerOn = false;
-let herdDays = null, herdResolved = false, herdFailed = false, herdView = SCSHerd.view(null), selectedHerdDay = null, telemetryResolved = false;
+let herdDays = null, herdResolved = false, herdFailed = false, herdView = SCSHerd.view(null), selectedHerdDay = null, telemetryResolved = false, latestLiveCamStatus = null, selectedStallId = null;
 let history = [];
 let logs = [];
 let events = [];
@@ -279,6 +279,7 @@ function refreshTelemetry(){
   document.querySelectorAll('.control-card input, .control-card button:not(#btnSaveCfg, #btnResetCfg)').forEach(el => { el.disabled = locked || el.id === 'btnAddSched' && schedSlots().length >= 6; });
   $('btnResetCfg').disabled = !canResetSettings();
   renderConditions();
+  if (selectedPage === 'herd') renderCowStalls(herdState(), selectedHerdDay);
 }
 
 const NUM_ID = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 });
@@ -498,61 +499,176 @@ function renderHerdPerson(state){
   setPill('herdPersonPill', 'TERKINI', 'normal');
   detailEl.textContent = `Rata-rata ${NUM_ID.format(lw.countData.personMean)} orang · ${formatHerdWindowRange(lw.startTs, lw.endTs, lw.ageMs)}`;
 }
-function renderHerdStalls(state, dayKey){
-  const grid = $('herdStallsGrid'), empty = $('herdStallsEmpty'), pill = $('herdStallsPill');
+function renderCowStallDetail(cow, summary) {
+  const detail = $('cowStallDetail');
+  if (!detail) return;
+  if (!cow) { detail.hidden = true; detail.replaceChildren(); return; }
+  const postureText = cow.posture === 'standing' ? 'Berdiri'
+    : cow.posture === 'lying' ? 'Berbaring'
+    : cow.posture === 'stale' ? 'Data lama'
+    : cow.posture === 'no_feed' ? 'Belum ada umpan'
+    : 'Kurang terlihat';
+  const sourceText = summary.postureSource === 'live' ? 'Kamera live'
+    : summary.postureSource === 'history' ? `Rekaman ${summary.day}`
+    : summary.postureSource === 'herd' ? 'Jendela pengamatan terbaru'
+    : summary.postureSource === 'stale' ? 'Data pengamatan lama'
+    : 'Belum ada umpan';
+  detail.hidden = false;
+  detail.replaceChildren();
+  const head = document.createElement('div');
+  head.className = 'cow-stall-detail-head';
+  const titleWrap = document.createElement('div');
+  titleWrap.className = 'cow-stall-detail-title';
+  const h3 = document.createElement('h3');
+  h3.textContent = `Rincian ${cow.displayName} (${cow.id})`;
+  const pill = document.createElement('span');
+  pill.className = 'status-pill ' + (cow.tone === 'ringan' ? 'waspada' : cow.tone);
+  pill.textContent = cow.score !== null ? `${cow.score}% · ${cow.category.toUpperCase()}` : cow.category.toUpperCase();
+  titleWrap.append(h3, pill);
+  const actions = document.createElement('div');
+  actions.className = 'cow-stall-detail-actions';
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'icon-button';
+  closeBtn.setAttribute('aria-label', `Tutup rincian ${cow.displayName}`);
+  closeBtn.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>';
+  closeBtn.addEventListener('click', () => {
+    const returnId = cow.id;
+    selectedStallId = null;
+    renderCowStalls(herdState(), selectedHerdDay);
+    document.querySelector(`.cow-stall-card[data-stall-id="${returnId}"]`)?.focus();
+  });
+  actions.append(closeBtn);
+  head.append(titleWrap, actions);
+
+  const grid = document.createElement('div');
+  grid.className = 'cow-stall-detail-grid';
+  const addItem = (label, value) => {
+    const row = document.createElement('div');
+    row.className = 'cow-stall-detail-item';
+    const s = document.createElement('span');
+    s.textContent = label;
+    const b = document.createElement('b');
+    b.textContent = value;
+    row.append(s, b);
+    grid.append(row);
+  };
+  addItem('Skor indikasi stres', cow.score !== null ? `${cow.score}% (${cow.category})` : cow.category);
+  addItem('Postur (bobot 30%)', cow.posturePts !== null ? `${postureText} · ${cow.posturePts}/30 poin` : postureText);
+  addItem('Suhu lokal (DS18B20)', cow.tempC !== null ? `${NUM_ID.format(cow.tempC)} °C · ${cow.dsLabel}${cow.dsExact ? '' : ' (sensor tetangga)'}` : '—');
+  addItem('Kelembapan lokal (DHT22)', cow.rhPct !== null ? `${NUM_ID.format(cow.rhPct)}% · ${cow.dhtLabel}${cow.dhtExact ? '' : ' (sensor tetangga)'}` : '—');
+  addItem('Iklim lokal (bobot 70%)', cow.thi !== null ? `THI ${NUM_ID.format(cow.thi)} · ${cow.climatePts}/70 poin` : (cow.climateMode === 'temp_only' ? `Estimasi suhu tanpa RH · ${cow.climatePts}/70 poin` : '—'));
+  addItem('Sumber postur', sourceText);
+  addItem('Durasi hari ini (berdiri / berbaring)', `${NUM_ID.format(cow.standingHours)} jam / ${NUM_ID.format(cow.lyingHours)} jam`);
+  addItem('Cakupan & terakhir terlihat', `${NUM_ID.format(cow.observedPct)}% · ${cow.lastSeenTs > 0 ? formatStamp(cow.lastSeenTs) : 'Belum terlihat'}`);
+  detail.append(head, grid);
+
+  if (cow.flagged) {
+    const flagBanner = document.createElement('div');
+    flagBanner.className = 'cow-stall-flag-banner';
+    const tag = document.createElement('span');
+    tag.className = 'cow-stall-flag-tag';
+    tag.textContent = 'BERBARING RENDAH';
+    const text = document.createElement('span');
+    text.textContent = 'Indikator sementara: proporsi berbaring sapi ini lebih rendah daripada median kandang.';
+    flagBanner.append(tag, text);
+    detail.append(flagBanner);
+  }
+  if (summary.personPresent) {
+    const personNote = document.createElement('p');
+    personNote.className = 'cow-stall-detail-note';
+    personNote.textContent = 'Catatan kehadiran orang: terdeteksi orang di kandang pada jendela ini sehingga postur berdiri dapat dipengaruhi aktivitas petugas.';
+    detail.append(personNote);
+  }
+  const mapNote = document.createElement('p');
+  mapNote.className = 'cow-stall-detail-note';
+  mapNote.textContent = 'Pemetaan sensor per petak bersifat sementara mengikuti urutan kiri-ke-kanan kamera. Ini indikator risiko stres panas, bukan diagnosis kesehatan.';
+  detail.append(mapNote);
+}
+
+function renderCowStalls(state, dayKey){
+  const grid = $('cowStallGrid'), empty = $('cowStallEmpty'), pill = $('cowStallPill'), note = $('cowStallPersonNote');
   if (!grid || !empty || !pill) return;
   grid.replaceChildren();
   const nowMs = window.SCSFirebase?.now() || Date.now();
-  const summary = state === 'fresh' || state === 'stale'
-    ? SCSHerd.stallSummary(herdView, { dayKey, nowMs })
-    : { available: false, cows: [], flaggedCount: 0 };
-  if (!summary.available) {
-    empty.hidden = false;
-    setPill('herdStallsPill', state === 'checking' ? 'MEMERIKSA UMPAN' : 'BELUM ADA DATA', 'neutral');
-    return;
+  const roster = typeof COW_ROSTER !== 'undefined' ? COW_ROSTER : undefined;
+  const summary = SCSHerd.computeCowStalls({
+    roster,
+    herdView: state === 'fresh' || state === 'stale' ? herdView : null,
+    dayKey,
+    liveStatus: latestLiveCamStatus,
+    telemetry: { online: sensorView.online, s: sensorView.s, h: sensorView.h, ts: sensorView.ts },
+    sensorLogs: logs,
+    nowMs
+  });
+  if (note) {
+    note.hidden = !summary.personPresent;
+    note.textContent = summary.personPresent ? 'Terdeteksi orang di kandang pada jendela ini — postur berdiri dapat dipengaruhi kehadiran petugas, bukan semata-mata beban panas.' : '';
+  }
+  if (state === 'checking') {
+    setPill('cowStallPill', 'MEMERIKSA UMPAN', 'neutral');
+  } else if (summary.postureSource === 'no_feed') {
+    setPill('cowStallPill', 'BELUM ADA UMPAN', 'neutral');
+  } else if (summary.isStale) {
+    setPill('cowStallPill', 'DATA LAMA', 'neutral');
+  } else if (summary.sensorStatus === 'waiting') {
+    setPill('cowStallPill', 'MENUNGGU SENSOR', 'neutral');
+  } else if (summary.sensorStatus === 'no_sensor_data') {
+    setPill('cowStallPill', 'TANPA DATA SENSOR', 'neutral');
+  } else if (summary.flaggedCount > 0) {
+    setPill('cowStallPill', `${summary.flaggedCount} PERLU PANTAU`, 'waspada');
+  } else if (summary.postureSource === 'live') {
+    setPill('cowStallPill', 'KAMERA LIVE', 'normal');
+  } else {
+    setPill('cowStallPill', `${summary.cows.length} SAPI`, 'normal');
   }
   empty.hidden = true;
-  if (summary.isStale) {
-    setPill('herdStallsPill', 'DATA LAMA', 'neutral');
-  } else if (summary.flaggedCount > 0) {
-    setPill('herdStallsPill', `${summary.flaggedCount} PERLU PANTAU`, 'warn');
-  } else {
-    setPill('herdStallsPill', `${summary.cows.length} SAPI`, 'normal');
-  }
-  const postureLabel = p => p === 'standing' ? 'Berdiri' : p === 'lying' ? 'Berbaring' : p === 'stale' ? 'Data lama' : 'Tidak teramati';
+  const postureLabel = p => p === 'standing' ? 'Berdiri' : p === 'lying' ? 'Berbaring' : p === 'stale' ? 'Data lama' : p === 'no_feed' ? 'Belum Ada Umpan' : 'Kurang Terlihat';
+  let selectedCow = null;
   for (const cow of summary.cows) {
-    const card = document.createElement('article');
-    card.className = 'stall-card';
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'cow-stall-card';
+    card.dataset.stallId = cow.id;
+    card.dataset.tone = cow.tone;
+    const isSelected = selectedStallId === cow.id;
+    card.setAttribute('aria-pressed', String(isSelected));
+    card.setAttribute('aria-controls', 'cowStallDetail');
     if (cow.flagged) card.dataset.flagged = 'true';
-    const head = document.createElement('div');
-    head.className = 'stall-card-head';
-    const title = document.createElement('span');
-    title.className = 'stall-card-title';
-    title.textContent = cow.displayName;
-    const statusBadge = document.createElement('span');
-    const pillKind = summary.isStale ? 'neutral' : (cow.flagged ? 'warn' : (cow.currentPosture === 'unobserved' ? 'neutral' : 'normal'));
-    const pillText = summary.isStale ? 'DATA LAMA' : (cow.flagged ? 'BERBARING RENDAH' : postureLabel(cow.currentPosture).toUpperCase());
-    statusBadge.className = 'status-pill ' + pillKind;
-    statusBadge.textContent = pillText;
-    head.append(title, statusBadge);
-    const metrics = document.createElement('div');
-    metrics.className = 'stall-card-metrics';
-    const addM = (k, v) => { const d = document.createElement('div'); const s = document.createElement('span'); s.textContent = k + ' '; const b = document.createElement('b'); b.textContent = v; d.append(s, b); metrics.append(d); };
-    addM('Berdiri', `${NUM_ID.format(cow.standingHours)} jam`);
-    addM('Berbaring', `${NUM_ID.format(cow.lyingHours)} jam`);
-    addM('Terpantau hari ini', `${NUM_ID.format(cow.observedPct)}%`);
-    addM('Postur saat ini', postureLabel(cow.currentPosture));
-    const foot = document.createElement('div');
-    foot.className = 'stall-card-foot';
-    const idSpan = document.createElement('span');
-    idSpan.className = 'stall-card-id';
-    idSpan.textContent = cow.id;
-    const seenSpan = document.createElement('span');
-    seenSpan.textContent = cow.lastSeenTs > 0 ? `Terakhir ${formatStamp(cow.lastSeenTs)}` : 'Belum terlihat';
-    foot.append(idSpan, seenSpan);
-    card.append(head, metrics, foot);
+    card.setAttribute('aria-label', `${cow.displayName}, ${cow.score !== null ? cow.score + '%, ' : ''}${cow.category}, ${postureLabel(cow.posture)}${cow.flagged ? ', berbaring rendah' : ''}`);
+    if (isSelected) selectedCow = cow;
+
+    const name = document.createElement('span');
+    name.className = 'cow-stall-name';
+    name.textContent = cow.displayName;
+    const box = document.createElement('span');
+    box.className = 'cow-stall-box';
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'cow-stall-svg');
+    svg.setAttribute('aria-hidden', 'true');
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', '#i-cow-topdown');
+    svg.append(use);
+    box.append(svg);
+
+    const score = document.createElement('span');
+    score.className = 'cow-stall-score';
+    score.textContent = cow.score !== null ? `${cow.score}%` : '—';
+    const cat = document.createElement('span');
+    cat.className = 'cow-stall-cat';
+    cat.textContent = cow.category;
+    const pos = document.createElement('span');
+    pos.className = 'cow-stall-posture';
+    pos.textContent = postureLabel(cow.posture);
+
+    card.append(name, box, score, cat, pos);
+    card.addEventListener('click', () => {
+      selectedStallId = selectedStallId === cow.id ? null : cow.id;
+      renderCowStalls(herdState(), selectedHerdDay);
+    });
     grid.append(card);
   }
+  renderCowStallDetail(selectedCow, summary);
 }
 function renderHerd(){
   herdView = herdFailed ? SCSHerd.view(null) : SCSHerd.view(herdDays, window.SCSFirebase?.now() || Date.now());
@@ -575,7 +691,7 @@ function renderHerd(){
   document.querySelectorAll('.herd-quality').forEach(n => n.remove());
   if (!live){
     select.replaceChildren(); selectedHerdDay = null;
-    renderHerdPosture(state); renderHerdPerson(state); renderHerdStalls(state, null); syncHerdExportControls();
+    renderHerdPosture(state); renderHerdPerson(state); renderCowStalls(state, null); syncHerdExportControls();
     return;
   }
   const days = herdView.days.filter(d => Object.keys(d.zones).length).slice().reverse();
@@ -585,7 +701,7 @@ function renderHerd(){
   select.value = selectedHerdDay;
   renderHerdPosture(state);
   renderHerdPerson(state);
-  renderHerdStalls(state, selectedHerdDay);
+  renderCowStalls(state, selectedHerdDay);
   syncHerdExportControls();
   const day = days.find(d => d.day === selectedHerdDay);
   const add = (label, value) => { const s = document.createElement('span'); s.append(label + ' '); const b = document.createElement('b'); b.textContent = value; s.append(b); meta.append(s); };
@@ -1387,7 +1503,7 @@ function fbConnect(){
         renderSprinkler();
       }
     },
-    onSeedLogs: (rows)=>{ if (!fbConnected || !hasAccess('monitor')) return; logs = SCS.pruneLogs(rows, 120); localStorage.setItem('scs_logs', JSON.stringify(logs)); renderLogs(); },
+    onSeedLogs: (rows)=>{ if (!fbConnected || !hasAccess('monitor')) return; logs = SCS.pruneLogs(rows, 120); localStorage.setItem('scs_logs', JSON.stringify(logs)); renderLogs(); if (selectedPage === 'herd') renderCowStalls(herdState(), selectedHerdDay); },
     onEvents: (rows)=>{ if (!fbConnected || !hasAccess('monitor')) return; events=rows; renderEvents(); },
     onHerd: (days)=>{
       if (!fbConnected || !hasAccess('monitor')) return;
@@ -1626,6 +1742,13 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape'){
     if ($('sensorDialog').open){ e.preventDefault(); closeSensors(); return; }
+    if (selectedStallId && selectedPage === 'herd'){
+      const returnId = selectedStallId;
+      selectedStallId = null;
+      renderCowStalls(herdState(), selectedHerdDay);
+      document.querySelector(`.cow-stall-card[data-stall-id="${returnId}"]`)?.focus();
+      return;
+    }
     closeSide(); closeConfirm(false); closePicker();
   }
   if (e.key === 'Tab'){
@@ -1651,6 +1774,7 @@ $('confirmOverlay').addEventListener('pointerdown', (e) => { if (e.target === $(
 document.querySelectorAll('.side-link').forEach((b) => { b.addEventListener('click', () => showPage(b.dataset.page)); });
 const formatLiveTime = ts => new Date(ts).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).replace(/\./g, ':') + ' WIB';
 function renderLiveCam(state){
+  latestLiveCamStatus = state?.status || null;
   $('liveCamSynthetic').hidden = !window.SCS_SYNTHETIC;
   setPill('liveCamPill', state.pillText, state.pillKind);
   $('liveCamStage').dataset.state = state.streamLoaded ? 'live' : state.mode;
@@ -1675,6 +1799,7 @@ function renderLiveCam(state){
   $('liveCamCounts').textContent = parts.countsText;
   $('liveCamFps').textContent = parts.fpsText;
   $('liveCamUpdated').textContent = parts.updatedText;
+  if (selectedPage === 'herd') renderCowStalls(herdState(), selectedHerdDay);
 }
 var liveCamController = SCSLiveCamera.createController({
   baseUrl: () => window.SCS_SYNTHETIC?.liveBaseUrl ?? LIVE_CAMERA_BASE_URL,

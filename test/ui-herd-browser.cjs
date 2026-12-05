@@ -41,9 +41,11 @@ const base = 'http://127.0.0.1:8766/?clock=fixed&burst=0';
       const clone = main.cloneNode(true);
       clone.querySelector('#condLevelPill')?.remove();
       clone.querySelector('#condLevelValue')?.remove();
+      clone.querySelector('#cowStallSection')?.remove();
       return clone.innerText;
     });
-    assert.doesNotMatch(nonLevelBody, /\bNORMAL\b/); assert.doesNotMatch(body, /skor|Level [1-4]|per ekor/i);
+    assert.doesNotMatch(nonLevelBody, /\bNORMAL\b/); assert.doesNotMatch(nonLevelBody, /skor|Level [1-4]|per ekor/i);
+    assert.equal(await page.locator('#cowStallSection').isVisible(), true);
     if (herd === 'fresh') {
       const near = await page.locator('.zone-card', { hasText: 'R1 · near' }).innerText();
       assert.match(near, /postur teramati/); assert.match(near, /Berdiri\s*3 m 0 d/); assert.match(near, /Celah antar sampel\s*1 m 0 d/);
