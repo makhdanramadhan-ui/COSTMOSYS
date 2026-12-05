@@ -520,7 +520,7 @@ function renderCowStallDetail(cow, summary) {
   const titleWrap = document.createElement('div');
   titleWrap.className = 'cow-stall-detail-title';
   const h3 = document.createElement('h3');
-  h3.textContent = `Rincian ${cow.displayName} (${cow.id})`;
+  h3.textContent = `Rincian ${cow.displayName} (${cow.stallLabel} · ${cow.id})`;
   const pill = document.createElement('span');
   pill.className = 'status-pill ' + (cow.tone === 'ringan' ? 'waspada' : cow.tone);
   pill.textContent = cow.score !== null ? `${cow.score}% · ${cow.category.toUpperCase()}` : cow.category.toUpperCase();
@@ -570,7 +570,7 @@ function renderCowStallDetail(cow, summary) {
     tag.className = 'cow-stall-flag-tag';
     tag.textContent = 'BERBARING RENDAH';
     const text = document.createElement('span');
-    text.textContent = 'Indikator sementara: proporsi berbaring sapi ini lebih rendah daripada median kandang.';
+    text.textContent = `Indikator sementara: proporsi berbaring ${cow.displayName} lebih rendah daripada median kandang.`;
     flagBanner.append(tag, text);
     detail.append(flagBanner);
   }
@@ -663,12 +663,15 @@ function renderCowStalls(state, dayKey){
     card.setAttribute('aria-pressed', String(isSelected));
     card.setAttribute('aria-controls', 'cowStallDetail');
     if (cow.flagged) card.dataset.flagged = 'true';
-    card.setAttribute('aria-label', `${cow.displayName}, ${cow.score !== null ? cow.score + '%, ' : ''}${cow.category}, ${postureLabel(cow.posture)}${cow.flagged ? ', berbaring rendah' : ''}`);
+    card.setAttribute('aria-label', `${cow.displayName} (${cow.stallLabel}, ${cow.id}), ${cow.score !== null ? cow.score + '%, ' : ''}${cow.category}, ${postureLabel(cow.posture)}${cow.flagged ? ', berbaring rendah' : ''}`);
     if (isSelected) selectedCow = cow;
 
     const name = document.createElement('span');
     name.className = 'cow-stall-name';
     name.textContent = cow.displayName;
+    const sub = document.createElement('span');
+    sub.className = 'cow-stall-sub';
+    sub.textContent = `${cow.stallLabel} · ${cow.id}`;
     const box = document.createElement('span');
     box.className = 'cow-stall-box';
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -685,7 +688,7 @@ function renderCowStalls(state, dayKey){
     const cat = document.createElement('span');
     cat.className = 'cow-stall-cat';
     cat.textContent = cow.category;
-    card.append(name, box, score, cat);
+    card.append(name, sub, box, score, cat);
     if (cow.posture === 'standing' || cow.posture === 'lying') {
       const pos = document.createElement('span');
       pos.className = 'cow-stall-posture';

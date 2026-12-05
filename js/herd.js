@@ -937,7 +937,8 @@
 
     const cows = list.map((entry, idx) => {
       const id = entry.id;
-      const displayName = entry.label || id;
+      const stallLabel = entry.label || `Sapi ${Number(id.slice(1))}`;
+      const displayName = (typeof entry.name === 'string' && entry.name.trim()) ? entry.name.trim() : stallLabel;
       const dsIdeal = finite(entry.dsIdeal) ? entry.dsIdeal : (idx / Math.max(1, m - 1)) * 5;
       const dhtIdeal = finite(entry.dhtIdeal) ? entry.dhtIdeal : (idx / Math.max(1, m - 1)) * 3;
       const ds = sensorStatus === 'ok' ? nearestSensor(s, dsIdeal, 'DS') : { value: null, index: null, label: null, exact: false };
@@ -1007,6 +1008,7 @@
 
       return {
         id,
+        stallLabel,
         displayName,
         posture,
         score,

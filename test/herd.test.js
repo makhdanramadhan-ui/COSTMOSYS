@@ -892,4 +892,20 @@ test('computeCowStalls mirrors sensor mapping right-to-left and reports waiting 
   assert.equal(waiting.cows[0].posture, 'no_stall_data');
   assert.equal(waiting.cows[0].category, 'Menunggu data petak');
   assert.equal(waiting.cows[0].score, null);
+
+  const namedRoster = [
+    { id: 'S01', name: 'Lissa', label: 'Sapi 1', dsIdeal: 2.778, dhtIdeal: 1.667 },
+    { id: 'S08', name: 'Jenie', label: 'Sapi 8', dsIdeal: 1.111, dhtIdeal: 0.667 }
+  ];
+  const named = H.computeCowStalls({
+    roster: namedRoster,
+    herdView: withStalls,
+    dayKey: todayWib,
+    telemetry: { online: true, s: [24, 25, 26, 27, 28, 29], h: [60, 65, 70, 75] },
+    nowMs: now
+  });
+  assert.equal(named.cows[0].displayName, 'Lissa');
+  assert.equal(named.cows[0].stallLabel, 'Sapi 1');
+  assert.equal(named.cows[1].displayName, 'Jenie');
+  assert.equal(named.cows[1].stallLabel, 'Sapi 8');
 });
