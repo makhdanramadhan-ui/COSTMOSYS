@@ -1,16 +1,20 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <DHT.h>
+#include <Preferences.h>
 #include <esp_now.h>
 #include <esp_wifi.h>
 #include <esp_system.h>
 #include <esp_arduino_version.h>
+#include <esp_idf_version.h>
 #include <OneWire.h>
 #include <DallasTemperature.h>
 #include <math.h>
 
 const uint8_t RIGHT_MAC[6] = {0, 0, 0, 0, 0, 0};
-constexpr uint8_t ESPNOW_CHANNEL = 6;
+constexpr uint8_t DEFAULT_CHANNEL = 6;
+constexpr uint8_t MIN_CHANNEL = 1;
+constexpr uint8_t MAX_CHANNEL = 13;
 const uint8_t SENSOR_PINS[3] = {4, 14, 18};
 const uint8_t DHT_PINS[2] = {19, 25};
 constexpr uint8_t HUMIDITY_LABEL_BASE = 3;
@@ -22,6 +26,9 @@ constexpr uint32_t HUMIDITY_LOCAL_TIMEOUT_MS = 7000;
 constexpr uint32_t SEND_MS = 2000;
 constexpr uint32_t ACK_WAIT_MS = 300;
 constexpr uint8_t MAX_ATTEMPTS = 4;
+constexpr uint8_t FAILS_BEFORE_SWEEP = 3;
+constexpr uint8_t SWEEP_ATTEMPTS = 2;
+constexpr uint32_t SWEEP_PAUSE_MS = 2000;
 
 constexpr uint32_t PACKET_MAGIC = 0x53435732;
 constexpr uint8_t PACKET_VERSION = 3;
@@ -49,6 +56,7 @@ OneWire buses[3] = {SENSOR_PINS[0], SENSOR_PINS[1], SENSOR_PINS[2]};
 DallasTemperature sensors[3] = {&buses[0], &buses[1], &buses[2]};
 DHT dhtSensors[2] = {DHT(DHT_PINS[0], DHT22), DHT(DHT_PINS[1], DHT22)};
 DhtChannel dht[2] = {};
+Preferences radioPrefs;
 uint32_t lastHumidityRead = 0;
 float temperature[3] = {-127, -127, -127};
 uint8_t validMask = 0;
@@ -58,6 +66,15 @@ uint32_t bootId = 0, sequence = 0, lastSend = 0, lastAttempt = 0;
 uint32_t pendingSampledAt = 0, pendingHumiditySampledAt[2] = {};
 uint8_t attempts = 0;
 bool awaitingAck = false;
+bool ackReceived = false;
+volatile bool sendCbDone = false;
+volatile bool sendCbOk = false;
+uint8_t currentChannel = DEFAULT_CHANNEL;
+uint8_t savedChannel = 0;
+uint8_t consecutiveFailures = 0;
+bool sweeping = false;
+uint8_t sweepSteps = 0;
+uint32_t sweepPauseUntil = 0;
 WirePacket pendingPacket = {};
 QueueHandle_t ackQueue = nullptr;
 
@@ -67,12 +84,50 @@ void onReceive(const esp_now_recv_info_t *info, const uint8_t *data, int length)
 void onReceive(const uint8_t *mac, const uint8_t *data, int length);
 #endif
 
+#if defined(ESP_IDF_VERSION) && ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 5, 0)
+void onSent(const esp_now_send_info_t *tx_info, esp_now_send_status_t status);
+#else
+void onSent(const uint8_t *mac, esp_now_send_status_t status);
+#endif
+
 bool usableTemperature(float t) {
   return isfinite(t) && t >= -55.0f && t <= 125.0f;
 }
 
 bool usableHumidity(float h) {
   return isfinite(h) && h >= 0.0f && h <= 100.0f;
+}
+
+uint8_t loadChannel() {
+  if (!radioPrefs.begin("espnow-cfg", true)) return DEFAULT_CHANNEL;
+  uint8_t ch = radioPrefs.getUChar("ch", DEFAULT_CHANNEL);
+  radioPrefs.end();
+  if (ch < MIN_CHANNEL || ch > MAX_CHANNEL) return DEFAULT_CHANNEL;
+  savedChannel = ch;
+  return ch;
+}
+
+void saveChannel(uint8_t ch) {
+  if (ch < MIN_CHANNEL || ch > MAX_CHANNEL || ch == savedChannel) return;
+  if (!radioPrefs.begin("espnow-cfg", false)) return;
+  radioPrefs.putUChar("ch", ch);
+  radioPrefs.end();
+  savedChannel = ch;
+  Serial.printf("Kanal %u disimpan ke NVS.\n", ch);
+}
+
+bool setRadioChannel(uint8_t ch) {
+  if (ch < MIN_CHANNEL || ch > MAX_CHANNEL) return false;
+  if (esp_wifi_set_channel(ch, WIFI_SECOND_CHAN_NONE) != ESP_OK) return false;
+  currentChannel = ch;
+  return true;
+}
+
+void hopNextChannel() {
+  uint8_t next = (currentChannel >= MAX_CHANNEL) ? MIN_CHANNEL : uint8_t(currentChannel + 1);
+  if (setRadioChannel(next)) {
+    Serial.printf("Pindah ke kanal %u\n", currentChannel);
+  }
 }
 
 void beginHumidity() {
@@ -121,6 +176,20 @@ void onReceive(const uint8_t *mac, const uint8_t *data, int length) {
 }
 #endif
 
+#if defined(ESP_IDF_VERSION) && ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 5, 0)
+void onSent(const esp_now_send_info_t *tx_info, esp_now_send_status_t status) {
+  (void)tx_info;
+  sendCbOk = (status == ESP_NOW_SEND_SUCCESS);
+  sendCbDone = true;
+}
+#else
+void onSent(const uint8_t *mac, esp_now_send_status_t status) {
+  (void)mac;
+  sendCbOk = (status == ESP_NOW_SEND_SUCCESS);
+  sendCbDone = true;
+}
+#endif
+
 void beginConversion() {
   for (int i = 0; i < 3; i++) sensors[i].requestTemperatures();
   conversionStarted = millis();
@@ -165,6 +234,8 @@ void sendAttempt() {
     if (pendingPacket.humidityAgeMs[i] != UINT32_MAX)
       pendingPacket.humidityAgeMs[i] = millis() - pendingHumiditySampledAt[i];
   }
+  sendCbDone = false;
+  sendCbOk = false;
   esp_err_t result = esp_now_send(RIGHT_MAC,
     reinterpret_cast<const uint8_t *>(&pendingPacket), sizeof(pendingPacket));
   lastAttempt = millis();
@@ -172,23 +243,41 @@ void sendAttempt() {
   if (result != ESP_OK) Serial.printf("Kirim ESP-NOW gagal: %d\n", int(result));
 }
 
-void serviceRadio() {
-  WirePacket ack;
-  while (xQueueReceive(ackQueue, &ack, 0) == pdTRUE) {
-    if (awaitingAck && ack.bootId == pendingPacket.bootId && ack.sequence == pendingPacket.sequence) {
-      awaitingAck = false;
-      Serial.printf("ACK kanan seq=%lu diterima\n", (unsigned long)ack.sequence);
-    }
+void markDelivered() {
+  awaitingAck = false;
+  consecutiveFailures = 0;
+  if (sweeping) {
+    sweeping = false;
+    sweepSteps = 0;
+    Serial.printf("Kanal %u aktif setelah pindai.\n", currentChannel);
   }
-  uint32_t now = millis();
-  if (awaitingAck && uint32_t(now - lastAttempt) >= ACK_WAIT_MS) {
-    if (attempts < MAX_ATTEMPTS) sendAttempt();
-    else {
-      awaitingAck = false;
-      Serial.println("Kanan belum membalas. Cek MAC, kanal, versi sketch, dan jarak.");
+  saveChannel(currentChannel);
+}
+
+void handleSendFailure(uint32_t now) {
+  awaitingAck = false;
+  if (!sweeping) {
+    consecutiveFailures++;
+    Serial.printf("Kanan belum membalas di kanal %u (%u/%u).\n",
+      currentChannel, consecutiveFailures, FAILS_BEFORE_SWEEP);
+    if (consecutiveFailures >= FAILS_BEFORE_SWEEP) {
+      sweeping = true;
+      sweepSteps = 0;
+      Serial.println("Mulai pindai kanal 1..13.");
+      hopNextChannel();
     }
+    return;
   }
-  if (!haveSample || awaitingAck || uint32_t(now - lastSend) < SEND_MS) return;
+  sweepSteps++;
+  if (sweepSteps >= MAX_CHANNEL) {
+    sweepSteps = 0;
+    sweepPauseUntil = now + SWEEP_PAUSE_MS;
+    Serial.println("Pindai 1..13 selesai tanpa ACK; jeda sebentar.");
+  }
+  hopNextChannel();
+}
+
+void startNextPacket(uint32_t now) {
   pendingPacket = {};
   pendingPacket.magic = PACKET_MAGIC;
   pendingPacket.version = PACKET_VERSION;
@@ -208,11 +297,41 @@ void serviceRadio() {
   }
   lastSend = now;
   attempts = 0;
+  ackReceived = false;
   awaitingAck = true;
-  Serial.printf("S4=%.2f S5=%.2f S6=%.2f mask=%u | H3=%.2f H4=%.2f RHmask=%u seq=%lu\n",
-    temperature[0], temperature[1], temperature[2], pendingPacket.validMask,
-    dht[0].humidity, dht[1].humidity, pendingPacket.humidityValidMask, (unsigned long)sequence);
+  if (!sweeping) {
+    Serial.printf("ch=%u S4=%.2f S5=%.2f S6=%.2f mask=%u | H3=%.2f H4=%.2f RHmask=%u seq=%lu\n",
+      currentChannel, temperature[0], temperature[1], temperature[2], pendingPacket.validMask,
+      dht[0].humidity, dht[1].humidity, pendingPacket.humidityValidMask, (unsigned long)sequence);
+  }
   sendAttempt();
+}
+
+void serviceRadio() {
+  WirePacket ack;
+  while (xQueueReceive(ackQueue, &ack, 0) == pdTRUE) {
+    if (awaitingAck && ack.bootId == pendingPacket.bootId && ack.sequence == pendingPacket.sequence) {
+      ackReceived = true;
+      Serial.printf("ACK kanan ch=%u seq=%lu diterima\n", currentChannel, (unsigned long)ack.sequence);
+    }
+  }
+  if (awaitingAck && ackReceived && sendCbDone && sendCbOk) {
+    markDelivered();
+    return;
+  }
+  uint32_t now = millis();
+  uint8_t maxAttempts = sweeping ? SWEEP_ATTEMPTS : MAX_ATTEMPTS;
+  if (awaitingAck && uint32_t(now - lastAttempt) >= ACK_WAIT_MS) {
+    if (attempts < maxAttempts) sendAttempt();
+    else handleSendFailure(now);
+  }
+  if (!haveSample || awaitingAck) return;
+  if (sweeping) {
+    if (int32_t(now - sweepPauseUntil) < 0) return;
+  } else if (uint32_t(now - lastSend) < SEND_MS) {
+    return;
+  }
+  startNextPacket(now);
 }
 
 void stopWithError(const char *message) {
@@ -229,20 +348,20 @@ void setup() {
   bool allZero = true;
   for (int i = 0; i < 6; i++) if (RIGHT_MAC[i]) allZero = false;
   if (allZero || (RIGHT_MAC[0] & 1U)) stopWithError("ISI RIGHT_MAC dengan MAC STA kanan dahulu.");
-  if (ESPNOW_CHANNEL < 1 || ESPNOW_CHANNEL > 13) stopWithError("Kanal harus 1..13.");
-  if (esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE) != ESP_OK)
-    stopWithError("Gagal mengatur kanal radio.");
+  uint8_t startChannel = loadChannel();
+  if (!setRadioChannel(startChannel)) stopWithError("Gagal mengatur kanal radio.");
   ackQueue = xQueueCreate(1, sizeof(WirePacket));
   if (!ackQueue || esp_now_init() != ESP_OK) stopWithError("Gagal memulai queue / ESP-NOW.");
   esp_now_register_recv_cb(onReceive);
+  esp_now_register_send_cb(onSent);
   esp_now_peer_info_t peer = {};
   memcpy(peer.peer_addr, RIGHT_MAC, 6);
-  peer.channel = ESPNOW_CHANNEL;
+  peer.channel = 0;
   peer.ifidx = WIFI_IF_STA;
   peer.encrypt = false;
   if (esp_now_add_peer(&peer) != ESP_OK) stopWithError("Gagal memasangkan ESP kanan.");
   bootId = esp_random();
-  Serial.printf("COSTMOSYS ESP-NOW v3 kanal %u; tanpa login Wi-Fi/Firebase.\n", ESPNOW_CHANNEL);
+  Serial.printf("COSTMOSYS ESP-NOW v3 kanal %u; tanpa login Wi-Fi/Firebase.\n", currentChannel);
   beginHumidity();
   scanSensors();
   beginConversion();
