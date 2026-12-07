@@ -1,5 +1,4 @@
 const $ = (id) => document.getElementById(id);
-const COLORS = ['#bd6b3a','#9b831e','#328b70','#4a86ae','#9272bd','#b96787'];
 const PAGE_TITLES = { dash:'Overview', log:'Riwayat sensor', event:'Aktivitas sprinkler', herd:'Aktivitas Sapi', admin:'Dashboard Admin' };
 
 let temps = Array(6).fill(null);
@@ -56,6 +55,7 @@ function setTheme(theme){
   try { localStorage.setItem('scs_theme', theme); } catch {}
   const b = $('themeBtn');
   if (b){ b.innerHTML = `<svg class="icon" aria-hidden="true"><use href="#i-${light ? 'moon' : 'sun'}"/></svg>`; b.title = light ? 'Gunakan tema gelap' : 'Gunakan tema terang'; b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', String(!light)); }
+  renderLegend();
   drawChart();
 }
 function applyTheme(t, origin){
@@ -88,14 +88,13 @@ function tickClock(){
 setInterval(tickClock, 1000); tickClock();
 
 function renderLegend(){
-  const leg = $('legend'); leg.innerHTML = '';
-  const rh = $('chartMetric').value === 'humidity';
-  if ($('chartMetric').value === 'thi'){ leg.textContent='THI agregat · DS + DHT terkini'; return; }
-  for (let i = 0; i < (rh ? 4 : 6); i++){
-    const s = document.createElement('span');
-    s.innerHTML = `<i class="swatch" style="background:${COLORS[i]}"></i> ${rh ? 'DHT' : 'DS'}${i+1}`;
-    leg.appendChild(s);
-  }
+  const leg = $('legend');
+  if (!leg) return;
+  const metric = $('chartMetric').value;
+  const T = chartTheme();
+  const label = metric === 'humidity' ? 'Kelembapan rata-rata' : metric === 'thi' ? 'THI agregat' : 'Suhu rata-rata';
+  const color = metric === 'thi' ? T.thi : T.avg;
+  leg.innerHTML = `<span><i class="swatch" style="background:${color}"></i> ${label}</span>`;
 }
 function buildLogHead(){
   const tr = $('logHead'); if (!tr) return;
@@ -797,9 +796,13 @@ function drawChart(){
   const thi=$('chartMetric').value==='thi';
   const showThreshold=!rh && isAppliedBasis(thi ? 'thi' : 'temperature');
   const threshold=profileOf(thi ? 'thi' : 'temperature').threshold;
-  const values = (row) => thi ? [row.thi] : rh ? row.h || [] : row.s || [];
+  const avgValue = (value, arr) => SCSTelemetry.finite(value) ? value : (Array.isArray(arr) ? SCSTelemetry.average(arr) : null);
+  const seriesValue = (row) => thi ? row.thi : rh ? avgValue(row.humidityAvg, row.h) : avgValue(row.avg, row.s);
   let mn = 99, mx = -99;
-  data.forEach(d=>{ values(d).filter(SCSTelemetry.finite).forEach(v=>{mn=Math.min(mn,v);mx=Math.max(mx,v);}); });
+  data.forEach(d => {
+    const v = seriesValue(d);
+    if (SCSTelemetry.finite(v)){ mn = Math.min(mn, v); mx = Math.max(mx, v); }
+  });
   if (rh){ mn = 0; mx = 100; }
   else if (showThreshold){ mn = Math.min(mn, threshold-2)-0.3; mx = Math.max(mx, threshold+2)+0.3; }
   else {
@@ -819,8 +822,8 @@ function drawChart(){
     ctx.beginPath(); ctx.moveTo(L,yT); ctx.lineTo(W-8,yT); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle=T.threshold; ctx.fillText('threshold '+threshold.toFixed(1)+(thi?' THI':'°C'), L+8, yT-6);
   }
-  const draw = (idx, color, get) => {
-    ctx.strokeStyle=color; ctx.lineWidth = idx==='avg'?2.5:1.5; ctx.lineJoin='round'; ctx.beginPath();
+  const draw = (color, get) => {
+    ctx.strokeStyle=color; ctx.lineWidth = 2.5; ctx.lineJoin='round'; ctx.beginPath();
     let drawing = false, previous = null;
     data.forEach((d,i)=>{
       const value = get(d);
@@ -831,14 +834,9 @@ function drawChart(){
     });
     ctx.stroke();
   };
-  if(thi) draw('avg',T.thi,d=>d.thi);
-  else {
-    for(let s=0;s<(rh?4:6);s++) draw(s, COLORS[s], d=>values(d)[s]);
-    if ($('showAvg').checked) draw('avg', T.avg, d=>rh ? d.humidityAvg : d.avg);
-  }
+  draw(thi ? T.thi : T.avg, seriesValue);
 }
 window.addEventListener('resize', drawChart);
-$('showAvg').onchange = drawChart;
 $('chartMetric').onchange = () => { renderLegend(); drawChart(); };
 $('btnClearChart').onclick = ()=>{ history=[]; localStorage.removeItem('scs_hist'); drawChart(); };
 

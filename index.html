@@ -10,7 +10,7 @@
   <script>
   try { document.documentElement.dataset.theme = localStorage.getItem('scs_theme') === 'dark' ? 'dark' : 'light'; } catch {}
   </script>
-  <link rel="stylesheet" href="css/style.css?v=68" />
+  <link rel="stylesheet" href="css/style.css?v=69" />
 </head>
 <body>
 <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -176,7 +176,7 @@
       </section>
 
       <section class="grid insights-grid" data-page="dash" aria-label="Tren sensor">
-        <article class="card chart-card"><div class="card-head"><div><h2 id="chartTitle">Tren sensor</h2><p id="chartHint" class="hint">Satu jam terakhir. Celah pada garis berarti data tidak tersedia.</p></div><span class="subtle-tag">1 JAM</span></div><div class="chart-toolbar"><select id="chartMetric" aria-label="Jenis grafik"><option value="temperature">Suhu DS (°C)</option><option value="humidity">Kelembapan DHT (%RH)</option><option value="thi">THI agregat</option></select><label class="checkbox-label"><input type="checkbox" id="showAvg" checked/> Rata-rata</label></div><div class="legend" id="legend"></div><div class="chart-frame"><canvas id="chart" height="220" role="img" aria-label="Grafik tren sensor satu jam terakhir. Nilai terbaru tersedia di kartu sensor."></canvas><div id="chartEmpty" class="chart-empty" role="status"><b>Belum ada data sensor</b><span>Grafik muncul setelah pembacaan diterima.</span></div></div><div class="chart-bottom"><span class="hint">Sumber: laporan ESP kanan.</span><button id="btnClearChart" class="btn small">Bersihkan grafik</button></div><div class="chart-explainer"><span id="thresholdKey" class="threshold-key" aria-hidden="true"></span><p>Garis putus-putus menandai threshold pada dasar kontrol yang tersimpan. Data yang hilang tidak dianggap nol.</p></div></article>
+        <article class="card chart-card"><div class="card-head"><div><h2 id="chartTitle">Tren sensor</h2><p id="chartHint" class="hint">Satu jam terakhir. Celah pada garis berarti data tidak tersedia.</p></div><span class="subtle-tag">1 JAM</span></div><div class="chart-toolbar"><select id="chartMetric" aria-label="Jenis grafik"><option value="temperature">Suhu rata-rata (°C)</option><option value="humidity">Kelembapan rata-rata (%RH)</option><option value="thi">THI agregat</option></select></div><div class="legend" id="legend"></div><div class="chart-frame"><canvas id="chart" height="220" role="img" aria-label="Grafik tren sensor satu jam terakhir. Nilai terbaru tersedia di kartu sensor."></canvas><div id="chartEmpty" class="chart-empty" role="status"><b>Belum ada data sensor</b><span>Grafik muncul setelah pembacaan diterima.</span></div></div><div class="chart-bottom"><span class="hint">Sumber: laporan ESP kanan.</span><button id="btnClearChart" class="btn small">Bersihkan grafik</button></div><div class="chart-explainer"><span id="thresholdKey" class="threshold-key" aria-hidden="true"></span><p>Garis putus-putus menandai threshold pada dasar kontrol yang tersimpan. Data yang hilang tidak dianggap nol.</p></div></article>
       </section>
 
       <section class="settings-section" data-page="dash" aria-label="Konfigurasi sprinkler">
@@ -401,7 +401,7 @@ window.addEventListener('error', function (e) {
 }, true);
 </script>
 <script type="module" src="js/firebase.js?v=47"></script>
-<script src="js/app.js?v=64"></script>
+<script src="js/app.js?v=65"></script>
 <script src="js/admin.js?v=47"></script>
 </body>
 </html>

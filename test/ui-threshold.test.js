@@ -24,25 +24,27 @@ function setup(basis = 'temperature') {
     t1: 28, t2: 29, t3: 30, t4: 30, t5: 31, t6: 32,
     h1: 60, h2: 65, h3: 75, h4: 80, humidityValidMask: 15 };
   const view = T.view(raw, raw.ts);
-  const labels = [], dashes = [];
+  const labels = [], dashes = [], seriesMoves = [];
   const canvas = $('chart');
   canvas.clientWidth = 600;
-  canvas.getContext = () => ({ setTransform() {}, clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
+  canvas.getContext = () => ({ setTransform() {}, clearRect() {}, beginPath() {},
+    moveTo(x, y) { if (this.lineWidth === 2.5) seriesMoves.push({ x, y }); },
+    lineTo(x, y) { if (this.lineWidth === 2.5) seriesMoves.push({ x, y }); },
+    stroke() {},
     fillText(text) { labels.push(text); }, setLineDash(value) { dashes.push(value); } });
   $('chartMetric').value = 'temperature';
-  $('showAvg').checked = true;
   const saved = C.normalize({ controlBasis: basis, profiles: {
     temperature: { threshold: 31.5 }, thi: { threshold: 79.5 } } });
   const context = vm.createContext({ $, window: { devicePixelRatio: 1 }, appliedCfg: saved, controlLoaded: true, SCSTelemetry: T,
     sensorView: view, temps: view.s, humidities: view.h, telemetry: raw,
     document: { documentElement: {}, querySelectorAll: () => wrappers },
     getComputedStyle: () => ({ getPropertyValue: value => value }),
-    chartTheme: () => ({ grid: 'grid', txt: 'txt', empty: 'empty', threshold: 'threshold', thi: 'thi' }),
-    COLORS: Array(6).fill('color'), AVG_COLOR: 'avg', fmtValue: value => T.finite(value) ? value.toFixed(1) : '—',
+    chartTheme: () => ({ grid: 'grid', txt: 'txt', empty: 'empty', threshold: 'threshold', thi: 'thi', avg: 'avg' }),
+    fmtValue: value => T.finite(value) ? value.toFixed(1) : '—',
     history: [0, 1].map(i => ({ t: Date.now() - 1000 + i * 500, s: view.s, h: view.h, thi: view.thi, avg: view.avg, humidityAvg: view.humidityAvg })) });
   vm.runInContext(source, context);
-  return { $, wrappers, context, labels, dashes,
-    render: () => context.renderSensors(), draw: () => { labels.length = 0; dashes.length = 0; context.drawChart(); } };
+  return { $, wrappers, context, labels, dashes, seriesMoves,
+    render: () => context.renderSensors(), draw: () => { labels.length = 0; dashes.length = 0; seriesMoves.length = 0; context.drawChart(); } };
 }
 
 test('saved Suhu shows only the user temperature threshold and neutral THI monitoring', () => {
@@ -157,4 +159,18 @@ test('temperature display bands use fixed approach width without changing policy
   ui.context.placeZones(31.5, true);
   assert.equal(ui.$('zoneTemp').dataset.zone, 'hot');
   assert.equal(JSON.stringify(ui.context.appliedCfg), policy);
+});
+
+test('chart draws a single average series per metric and falls back to valid sensor mean', () => {
+  const ui = setup();
+  const now = Date.now();
+  ui.context.history = [
+    { t: now - 2000, s: [28, 30, null, 32, null, null], h: [60, 70, null, null], avg: null, humidityAvg: null, thi: 79.0 },
+    { t: now - 1000, s: [29, 31, null, 33, null, null], h: [64, 72, null, null], avg: 31, humidityAvg: 68, thi: 80.5 }
+  ];
+  for (const metric of ['temperature', 'humidity', 'thi']) {
+    ui.$('chartMetric').value = metric;
+    ui.draw();
+    assert.equal(ui.seriesMoves.length, 2);
+  }
 });

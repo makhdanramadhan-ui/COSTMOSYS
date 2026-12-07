@@ -52,6 +52,11 @@ test('overview shows device state and climate metrics before controls without pe
   assert.ok(html.indexOf('id="sprinklerState"') < html.indexOf('id="btnAuto"'));
   assert.doesNotMatch(html, /id="(?:sensorDialog|sensorGrid|humidityGrid|btnTemperatureDetails|btnHumidityDetails|dsSummary|humidityCount)"/);
   assert.doesNotMatch(html, /Lihat titik|6 titik|4 titik/);
+  assert.doesNotMatch(html, /id="showAvg"/);
+  assert.match(html, /<option value="temperature">Suhu rata-rata \(°C\)<\/option>/);
+  assert.match(html, /<option value="humidity">Kelembapan rata-rata \(%RH\)<\/option>/);
+  const app = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
+  assert.doesNotMatch(app, /['"](?:DS|DHT)['"]\s*\+\s*\(/);
   assert.match(html, /<span class="metric-source">DS18B20<\/span>/);
   assert.match(html, /<span class="metric-source">DHT22<\/span>/);
 });
