@@ -1180,7 +1180,7 @@ void wifiTask(void *) {
           }
         }
       } else {
-        if (apActive && WiFi.channel() != ESPNOW_CHANNEL) {
+        if (apActive && WiFi.scanComplete() != WIFI_SCAN_RUNNING && WiFi.channel() != ESPNOW_CHANNEL) {
           ensureApChannel();
         }
         if (WiFi.softAPgetStationNum() == 0 && wifiStore.count > 0 &&
