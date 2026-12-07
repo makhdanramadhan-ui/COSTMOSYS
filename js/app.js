@@ -97,13 +97,9 @@ function renderLegend(){
     leg.appendChild(s);
   }
 }
-function buildLogHead(count){
+function buildLogHead(){
   const tr = $('logHead'); if (!tr) return;
-  let h = '<th>Waktu (WIB)</th>';
-  for (let i = 1; i <= count; i++) h += `<th>DS${i} °C</th>`;
-  for (let i = 1; i <= 4; i++) h += `<th>DHT${i} %RH</th>`;
-  h += '<th>Rata² DS</th><th>Rata² RH</th><th>THI</th><th>Status dasar terpilih</th><th>Sprinkler</th>';
-  tr.innerHTML = h;
+  tr.innerHTML = '<th>Waktu (WIB)</th><th>Suhu rata-rata °C</th><th>Kelembapan rata-rata %RH</th><th>THI</th><th>Status dasar terpilih</th><th>Sprinkler</th>';
 }
 function zoneOf(value, profile){
   if (!SCSTelemetry.finite(value)) return null;
@@ -854,19 +850,29 @@ function addLogRow(avg){
   localStorage.setItem('scs_logs', JSON.stringify(logs));
   renderLogs();
 }
+function logAvgTemp(r){
+  return SCSTelemetry.finite(r.avg) ? r.avg : (Array.isArray(r.s) ? SCSTelemetry.average(r.s) : null);
+}
+function logAvgRh(r){
+  return SCSTelemetry.finite(r.humidityAvg) ? r.humidityAvg : (Array.isArray(r.h) ? SCSTelemetry.average(r.h) : null);
+}
+function logBasisValue(r){
+  return appliedCfg.controlBasis === 'thi' ? r.thi : logAvgTemp(r);
+}
+function logBasisStatus(r){
+  const value = logBasisValue(r);
+  if (!SCSTelemetry.finite(value)) return `${basisName(appliedCfg)}: TIDAK VALID`;
+  return `${basisName(appliedCfg)}: ${value >= appliedCfg.threshold ? '≥ THRESHOLD' : '< THRESHOLD'}`;
+}
 function renderLogs(){
   const f = $('filterSensor').value;
   const tb = $('logBody'); tb.innerHTML='';
-  const valueOf=r=>appliedCfg.controlBasis==='thi' ? r.thi : r.avg;
-  const rows = logs.filter(r => f==='all' ? true : SCSTelemetry.finite(valueOf(r)) && (f==='panas' ? valueOf(r)>=appliedCfg.threshold : valueOf(r)<appliedCfg.threshold));
-  if (!rows.length){ tb.innerHTML = '<tr><td colspan="16" class="empty">Belum ada riwayat sensor untuk filter ini.</td></tr>'; }
+  const rows = logs.filter(r => f==='all' ? true : SCSTelemetry.finite(logBasisValue(r)) && (f==='panas' ? logBasisValue(r)>=appliedCfg.threshold : logBasisValue(r)<appliedCfg.threshold));
+  if (!rows.length){ tb.innerHTML = '<tr><td colspan="6" class="empty">Belum ada riwayat sensor untuk filter ini.</td></tr>'; }
   rows.forEach(r=>{
     const tr = document.createElement('tr');
     const time = new Date(r.t).toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit',second:'2-digit'});
-    const value=valueOf(r), hot=SCSTelemetry.finite(value) && value>=appliedCfg.threshold;
-    tr.innerHTML = `<td>${time}</td>` + Array.from({length:6},(_,i)=>`<td>${fmtValue(r.s?.[i])}</td>`).join('')
-      + Array.from({length:4},(_,i)=>`<td>${fmtValue(r.h?.[i])}</td>`).join('')
-      + `<td><b>${fmtValue(r.avg)}</b></td><td>${fmtValue(r.humidityAvg)}</td><td>${fmtValue(r.thi)}</td><td>${basisName(appliedCfg)}: ${!SCSTelemetry.finite(value)?'TIDAK VALID':hot?'≥ THRESHOLD':'< THRESHOLD'}</td><td>${r.spray?'ON':'OFF'}</td>`;
+    tr.innerHTML = `<td>${time}</td><td><b>${fmtValue(logAvgTemp(r))}</b></td><td>${fmtValue(logAvgRh(r))}</td><td>${fmtValue(r.thi)}</td><td>${logBasisStatus(r)}</td><td>${r.spray?'ON':'OFF'}</td>`;
     tb.appendChild(tr);
   });
   $('logCount').textContent = `${logs.length}/120 baris terbaru`;
@@ -903,14 +909,15 @@ function closeConfirm(v){
   if (confirmRes){ const r = confirmRes; confirmRes = null; r(v); }
 }
 $('btnExport').onclick = ()=>{
-  let csv = 'waktu_wib,ds1,ds2,ds3,ds4,ds5,ds6,dht1_rh,dht2_rh,dht3_rh,dht4_rh,avg_ds,avg_rh,thi,sprinkler\n';
+  let csv = 'waktu_wib,suhu_rata_rata_c,kelembapan_rata_rata_rh,thi,status_dasar_terpilih,sprinkler\n';
   [...logs].reverse().forEach(r=>{
     const w = new Date(r.t).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'});
-    csv += `"${w}",` + [...Array.from({length:6},(_,i)=>r.s?.[i]),...Array.from({length:4},(_,i)=>r.h?.[i]),r.avg,r.humidityAvg,r.thi].map(v=>SCSTelemetry.finite(v)?v:'').join(',') + `,${r.spray?'ON':'OFF'}\n`;
+    const avgTemp = logAvgTemp(r), avgRh = logAvgRh(r);
+    csv += `"${w}",` + [avgTemp,avgRh,r.thi].map(v=>SCSTelemetry.finite(v)?v:'').join(',') + `,"${logBasisStatus(r)}",${r.spray?'ON':'OFF'}\n`;
   });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
-  a.download = 'costmosys-ds-dht.csv'; a.click(); URL.revokeObjectURL(a.href);
+  a.download = 'costmosys-riwayat-sensor.csv'; a.click(); URL.revokeObjectURL(a.href);
 };
 
 function pushEvent(msg){
@@ -1732,7 +1739,7 @@ $('btnLiveCamRetry').addEventListener('click', () => liveCamController.retry());
 document.addEventListener('visibilitychange', () => liveCamController.sync());
 window.addEventListener('pagehide', () => liveCamController.destroy());
 history=[]; logs=[]; events=[];
-renderLegend(); buildLogHead(6); syncButtons(); renderSensors(); renderLogs(); renderEvents(); drawChart(); renderSprinkler(); renderHerd(); renderConditions();
+renderLegend(); buildLogHead(); syncButtons(); renderSensors(); renderLogs(); renderEvents(); drawChart(); renderSprinkler(); renderHerd(); renderConditions();
 try { showPage(localStorage.getItem('scs_page') || 'dash'); } catch { showPage('dash'); }
 document.title='Memuat — COSTMOSYS';
 $('localPreviewNotice').hidden=!['localhost','127.0.0.1','::1','[::1]'].includes(location.hostname);

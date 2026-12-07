@@ -190,3 +190,12 @@ test('preview HTTP server serves only runtime assets and refuses writes/private 
   }
   assert.equal((await fetch(origin, { method: 'POST', body: 'not a write endpoint' })).status, 405);
 });
+
+test('history table and CSV export show only the six average/status columns', () => {
+  const app = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
+  assert.match(html, /<tbody id="logBody"><tr><td colspan="6" class="empty">/);
+  assert.match(app, /<th>Waktu \(WIB\)<\/th><th>Suhu rata-rata °C<\/th><th>Kelembapan rata-rata %RH<\/th><th>THI<\/th><th>Status dasar terpilih<\/th><th>Sprinkler<\/th>/);
+  assert.doesNotMatch(app, /<th>DS\$\{i\} °C<\/th>|<th>DHT\$\{i\} %RH<\/th>|Rata² DS|Rata² RH/);
+  assert.match(app, /waktu_wib,suhu_rata_rata_c,kelembapan_rata_rata_rh,thi,status_dasar_terpilih,sprinkler/);
+  assert.doesNotMatch(app, /ds1,ds2|dht1_rh,dht2_rh|costmosys-ds-dht\.csv/);
+});

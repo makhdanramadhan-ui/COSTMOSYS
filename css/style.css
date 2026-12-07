@@ -841,6 +841,9 @@ td.cold { color: var(--positive-txt); }
   .control-actions .btn { width: 100%; min-width: 0; }
   .confirm-actions .btn { flex: 1 1 auto; }
   .toolbar { gap: 8px; }
+  .history-card table { font-size: 13px; }
+  .history-card thead th { padding: 10px 8px; white-space: normal; line-height: 1.3; }
+  .history-card tbody td { padding: 10px 8px; }
   .app-footer { padding: 0 16px 22px; gap: 12px; }
   .app-footer > span > span { display: none; }
   .auth-page { padding: 12px; gap: 16px; }
