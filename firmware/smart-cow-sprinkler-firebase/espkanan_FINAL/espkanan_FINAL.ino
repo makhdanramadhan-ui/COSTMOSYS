@@ -16,10 +16,14 @@
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
 #include <Preferences.h>
+#include <WebServer.h>
+#include <DNSServer.h>
 #include "ClimatePolicy.h"
 
 #define WIFI_SSID "GANTI_WIFI_SSID"
 #define WIFI_PASSWORD "GANTI_WIFI_PASSWORD"
+#define AP_SSID "COSTMOSYS-ESP-Kanan"
+#define AP_PASSWORD "costmosys123"
 #define DATABASE_URL "https://smartcow-de25f-default-rtdb.asia-southeast1.firebasedatabase.app"
 #define DATABASE_SECRET "GANTI_DATABASE_SECRET"
 #define DEVICE_ID "cow-sprinkler-01"
@@ -45,8 +49,12 @@ constexpr uint32_t HUMIDITY_LOCAL_TIMEOUT_MS = 7000;
 constexpr uint32_t TELEMETRY_MS = 2000;
 constexpr uint32_t CONTROL_MS = 5000;
 constexpr uint32_t LOG_MS = 30000;
-constexpr uint32_t WIFI_RETRY_MS = 15000;
-constexpr uint32_t WIFI_CONNECT_WINDOW_MS = 10000;
+constexpr uint32_t WIFI_RETRY_MS = 60000;
+constexpr uint32_t WIFI_CONNECT_WINDOW_MS = 20000;
+constexpr uint32_t WIFI_SETUP_WINDOW_MS = 180000;
+constexpr uint8_t MAX_SAVED_WIFI = 3;
+constexpr uint16_t DNS_PORT = 53;
+constexpr uint32_t WIFI_STORE_MAGIC = 0x57464331;
 constexpr uint8_t MAX_SLOTS = 6;
 const char FW_VERSION[] = "3.1.1-final-thi-mac-check";
 constexpr uint8_t CONTROL_POLICY_VERSION = 3;
@@ -149,6 +157,38 @@ ControlConfig control;
 CycleState cycleState = {};
 bool manualOffEdge = false, manualObserved = false;
 Preferences cyclePrefs;
+Preferences wifiPrefs;
+struct WifiCred {
+  char ssid[33];
+  char pass[65];
+};
+struct WifiStore {
+  uint32_t magic;
+  uint8_t count;
+  WifiCred list[MAX_SAVED_WIFI];
+};
+enum PortalConnectState : uint8_t {
+  PORTAL_IDLE = 0,
+  PORTAL_CONNECTING = 1,
+  PORTAL_OK = 2,
+  PORTAL_FAIL = 3
+};
+WifiStore wifiStore = {};
+DNSServer dnsServer;
+WebServer webServer(80);
+volatile bool apActive = false;
+volatile uint8_t lastDisconnectReason = 0;
+bool portalConnecting = false;
+PortalConnectState portalState = PORTAL_IDLE;
+uint32_t portalConnectStart = 0;
+char pendingSsid[33] = "";
+char pendingPass[65] = "";
+char prevSsid[33] = "";
+char prevPass[65] = "";
+bool hadPrevCred = false;
+char portalFailReason[64] = "";
+char portalNewIp[24] = "";
+uint8_t portalNewChannel = 0;
 struct CycleRecord { CycleStored state; uint32_t crc; };
 uint32_t cycleCrc(const uint8_t *data, size_t size) {
   uint32_t crc = 0xffffffff;
@@ -195,12 +235,17 @@ void serviceLcd(const Snapshot &state) {
   lastLcdUpdate = now;
   char row0[17];
   char row1[17];
-  formatLcdRows(
-    state.avg, state.validCount > 0 && isfinite(state.avg),
-    state.humidityAvg, state.humidityValidCount > 0 && isfinite(state.humidityAvg),
-    state.thi, isfinite(state.thi),
-    row0, row1
-  );
+  if (apActive && ((now / 3000) % 2 == 1)) {
+    snprintf(row0, 17, "%-16.16s", "Setup WiFi AP");
+    snprintf(row1, 17, "%-16.16s", "192.168.4.1");
+  } else {
+    formatLcdRows(
+      state.avg, state.validCount > 0 && isfinite(state.avg),
+      state.humidityAvg, state.humidityValidCount > 0 && isfinite(state.humidityAvg),
+      state.thi, isfinite(state.thi),
+      row0, row1
+    );
+  }
   if (strcmp(row0, lastLcdRow0) != 0) {
     lcd->setCursor(0, 0);
     lcd->print(row0);
@@ -761,46 +806,402 @@ void printPairingInfo() {
       "Kiri dan router harus memakai kanal yang sama.\n", channel, ESPNOW_CHANNEL);
 }
 
-void firebaseTask(void *) {
-  tls.setInsecure();
-  tls.setHandshakeTimeout(5);
+#include "PortalHtml.h"
+
+void onWifiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
+  if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+    lastDisconnectReason = info.wifi_sta_disconnected.reason;
+  }
+}
+
+const char *mapDisconnectReason(uint8_t reason) {
+  if (reason == 201) return "SSID tidak ditemukan";
+  if (reason == 2 || reason == 15 || reason == 202 || reason == 204)
+    return "Password salah atau ditolak";
+  return "Timeout koneksi Wi-Fi";
+}
+
+void saveWifiStore() {
+  wifiStore.magic = WIFI_STORE_MAGIC;
+  wifiPrefs.putBytes("store", &wifiStore, sizeof(wifiStore));
+}
+
+void loadWifiStore() {
+  bool ok = wifiPrefs.begin("wifi-cfg", false);
+  bool valid = ok && wifiPrefs.isKey("store") &&
+    wifiPrefs.getBytesLength("store") == sizeof(wifiStore) &&
+    wifiPrefs.getBytes("store", &wifiStore, sizeof(wifiStore)) == sizeof(wifiStore) &&
+    wifiStore.magic == WIFI_STORE_MAGIC && wifiStore.count <= MAX_SAVED_WIFI;
+  if (!valid) {
+    wifiStore = {};
+    wifiStore.magic = WIFI_STORE_MAGIC;
+    if (strlen(WIFI_SSID) > 0 && strcmp(WIFI_SSID, "GANTI_WIFI_SSID") != 0) {
+      strlcpy(wifiStore.list[0].ssid, WIFI_SSID, sizeof(wifiStore.list[0].ssid));
+      strlcpy(wifiStore.list[0].pass, WIFI_PASSWORD, sizeof(wifiStore.list[0].pass));
+      wifiStore.count = 1;
+    }
+    if (ok) saveWifiStore();
+  }
+}
+
+void promoteWifiCred(const char *ssid, const char *pass) {
+  if (!ssid || !ssid[0]) return;
+  int idx = -1;
+  for (int i = 0; i < wifiStore.count; i++) {
+    if (strcmp(wifiStore.list[i].ssid, ssid) == 0) {
+      idx = i;
+      break;
+    }
+  }
+  WifiCred entry = {};
+  strlcpy(entry.ssid, ssid, sizeof(entry.ssid));
+  strlcpy(entry.pass, pass ? pass : "", sizeof(entry.pass));
+  if (idx == 0 && strcmp(wifiStore.list[0].pass, entry.pass) == 0) return;
+  int limit = idx >= 0 ? idx : (wifiStore.count < MAX_SAVED_WIFI ? wifiStore.count : MAX_SAVED_WIFI - 1);
+  for (int i = limit; i > 0; i--) {
+    wifiStore.list[i] = wifiStore.list[i - 1];
+  }
+  wifiStore.list[0] = entry;
+  if (idx < 0 && wifiStore.count < MAX_SAVED_WIFI) wifiStore.count++;
+  saveWifiStore();
+}
+
+bool forgetWifiCred(const char *ssid) {
+  if (!ssid || !ssid[0]) return false;
+  int idx = -1;
+  for (int i = 0; i < wifiStore.count; i++) {
+    if (strcmp(wifiStore.list[i].ssid, ssid) == 0) {
+      idx = i;
+      break;
+    }
+  }
+  if (idx < 0) return false;
+  for (int i = idx; i + 1 < wifiStore.count; i++) {
+    wifiStore.list[i] = wifiStore.list[i + 1];
+  }
+  wifiStore.count--;
+  memset(&wifiStore.list[wifiStore.count], 0, sizeof(WifiCred));
+  saveWifiStore();
+  return true;
+}
+
+void handleRoot() {
+  webServer.send_P(200, "text/html; charset=utf-8", PORTAL_HTML);
+}
+
+void handleRedirect() {
+  webServer.sendHeader("Location", "http://192.168.4.1/", true);
+  webServer.send(302, "text/plain", "");
+}
+
+void handleStatus() {
+  JsonDocument doc;
+  bool connected = WiFi.status() == WL_CONNECTED;
+  doc["connected"] = connected;
+  doc["ssid"] = connected ? WiFi.SSID() : "";
+  doc["ip"] = connected ? WiFi.localIP().toString() : "";
+  doc["channel"] = WiFi.channel();
+  doc["apActive"] = bool(apActive);
+  JsonArray saved = doc["saved"].to<JsonArray>();
+  for (int i = 0; i < wifiStore.count; i++) saved.add(wifiStore.list[i].ssid);
+  const char *st = portalState == PORTAL_CONNECTING ? "connecting" :
+                   portalState == PORTAL_OK ? "ok" :
+                   portalState == PORTAL_FAIL ? "fail" : "idle";
+  doc["connectState"] = st;
+  doc["failReason"] = portalFailReason;
+  doc["newIp"] = portalNewIp;
+  doc["newChannel"] = portalNewChannel;
+  String out;
+  serializeJson(doc, out);
+  webServer.send(200, "application/json", out);
+}
+
+void handleScanGet() {
+  int n = WiFi.scanComplete();
+  JsonDocument doc;
+  if (n == -2) {
+    WiFi.scanNetworks(true);
+    doc["scanning"] = true;
+    doc["networks"].to<JsonArray>();
+  } else if (n == -1) {
+    doc["scanning"] = true;
+    doc["networks"].to<JsonArray>();
+  } else {
+    doc["scanning"] = false;
+    JsonArray arr = doc["networks"].to<JsonArray>();
+    int indices[32];
+    int count = n < 32 ? n : 32;
+    for (int i = 0; i < count; i++) indices[i] = i;
+    for (int i = 0; i < count; i++) {
+      for (int j = i + 1; j < count; j++) {
+        if (WiFi.RSSI(indices[j]) > WiFi.RSSI(indices[i])) {
+          int tmp = indices[i];
+          indices[i] = indices[j];
+          indices[j] = tmp;
+        }
+      }
+    }
+    for (int i = 0; i < count; i++) {
+      String s = WiFi.SSID(indices[i]);
+      if (!s.length()) continue;
+      bool dup = false;
+      for (JsonObject item : arr) {
+        if (item["ssid"] == s) { dup = true; break; }
+      }
+      if (dup) continue;
+      JsonObject obj = arr.add<JsonObject>();
+      obj["ssid"] = s;
+      obj["rssi"] = WiFi.RSSI(indices[i]);
+      obj["secured"] = WiFi.encryptionType(indices[i]) != WIFI_AUTH_OPEN;
+    }
+    WiFi.scanDelete();
+  }
+  String out;
+  serializeJson(doc, out);
+  webServer.send(200, "application/json", out);
+}
+
+void handleScanPost() {
+  if (WiFi.scanComplete() != -1) {
+    WiFi.scanDelete();
+    WiFi.scanNetworks(true);
+  }
+  webServer.send(200, "application/json", "{\"scanning\":true}");
+}
+
+bool parseCredBody(String &ssidOut, String &passOut) {
+  if (webServer.hasArg("plain") && webServer.arg("plain").length()) {
+    JsonDocument doc;
+    if (!deserializeJson(doc, webServer.arg("plain")) && doc.is<JsonObject>()) {
+      ssidOut = doc["ssid"] | "";
+      passOut = doc["password"] | "";
+      return true;
+    }
+  }
+  if (webServer.hasArg("ssid")) {
+    ssidOut = webServer.arg("ssid");
+    passOut = webServer.arg("password");
+    return true;
+  }
+  return false;
+}
+
+void handleConnectPost() {
+  String ssid, pass;
+  if (!parseCredBody(ssid, pass)) {
+    webServer.send(400, "application/json", "{\"error\":\"bad_request\"}");
+    return;
+  }
+  ssid.trim();
+  if (!ssid.length() || ssid.length() > 32 || pass.length() > 64) {
+    webServer.send(400, "application/json", "{\"error\":\"invalid_length\"}");
+    return;
+  }
+  hadPrevCred = false;
+  if (WiFi.status() == WL_CONNECTED) {
+    String cur = WiFi.SSID();
+    for (int i = 0; i < wifiStore.count; i++) {
+      if (cur == wifiStore.list[i].ssid) {
+        strlcpy(prevSsid, wifiStore.list[i].ssid, sizeof(prevSsid));
+        strlcpy(prevPass, wifiStore.list[i].pass, sizeof(prevPass));
+        hadPrevCred = true;
+        break;
+      }
+    }
+  }
+  strlcpy(pendingSsid, ssid.c_str(), sizeof(pendingSsid));
+  strlcpy(pendingPass, pass.c_str(), sizeof(pendingPass));
+  portalFailReason[0] = '\0';
+  portalNewIp[0] = '\0';
+  portalNewChannel = 0;
+  lastDisconnectReason = 0;
+  portalConnecting = true;
+  portalState = PORTAL_CONNECTING;
+  portalConnectStart = millis();
+  WiFi.disconnect(false, false);
+  WiFi.begin(pendingSsid, pendingPass);
+  webServer.send(200, "application/json", "{\"started\":true}");
+}
+
+void handleForgetPost() {
+  String ssid, pass;
+  if (!parseCredBody(ssid, pass)) {
+    webServer.send(400, "application/json", "{\"error\":\"bad_request\"}");
+    return;
+  }
+  ssid.trim();
+  bool removed = forgetWifiCred(ssid.c_str());
+  if (removed && WiFi.status() == WL_CONNECTED && WiFi.SSID() == ssid) {
+    WiFi.disconnect(false, false);
+  }
+  webServer.send(200, "application/json", removed ? "{\"ok\":true}" : "{\"ok\":false}");
+}
+
+void setupPortalRoutes() {
+  webServer.on("/", HTTP_GET, handleRoot);
+  webServer.on("/generate_204", HTTP_GET, handleRedirect);
+  webServer.on("/hotspot-detect.html", HTTP_GET, handleRedirect);
+  webServer.on("/connecttest.txt", HTTP_GET, handleRedirect);
+  webServer.on("/api/status", HTTP_GET, handleStatus);
+  webServer.on("/api/scan", HTTP_GET, handleScanGet);
+  webServer.on("/api/scan", HTTP_POST, handleScanPost);
+  webServer.on("/api/connect", HTTP_POST, handleConnectPost);
+  webServer.on("/api/forget", HTTP_POST, handleForgetPost);
+  webServer.onNotFound(handleRedirect);
+}
+
+void startAp() {
+  if (apActive) return;
+  if (WiFi.status() != WL_CONNECTED) {
+    esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE);
+  }
+  WiFi.softAP(AP_SSID, AP_PASSWORD);
+  dnsServer.start(DNS_PORT, "*", WiFi.softAPIP());
+  webServer.begin();
+  apActive = true;
+  Serial.printf("AP aktif: %s (%s)\n", AP_SSID, WiFi.softAPIP().toString().c_str());
+}
+
+void stopAp() {
+  if (!apActive) return;
+  dnsServer.stop();
+  webServer.stop();
+  WiFi.softAPdisconnect(true);
+  apActive = false;
+  Serial.println("AP dimatikan; Wi-Fi STA terhubung.");
+}
+
+void wifiTask(void *) {
+  loadWifiStore();
   WiFi.setAutoReconnect(false);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  uint32_t lastWifi = millis(), lastControl = 0, lastTelemetry = 0, lastLog = 0;
-  bool wasConnected = false, connecting = true, pendingEvent = false;
-  RelayEvent event;
+  WiFi.onEvent(onWifiEvent, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  setupPortalRoutes();
+  startAp();
+  WiFi.scanNetworks(true);
+  uint8_t connectIdx = 0;
+  bool connecting = false;
+  bool wasConnected = false;
+  bool bootSequenceDone = wifiStore.count == 0;
+  uint32_t connectStart = 0;
+  uint32_t lastRetry = millis();
+  if (wifiStore.count > 0) {
+    WiFi.begin(wifiStore.list[0].ssid, wifiStore.list[0].pass);
+    connecting = true;
+    connectStart = millis();
+  }
   for (;;) {
     uint32_t now = millis();
+    if (apActive) {
+      dnsServer.processNextRequest();
+      webServer.handleClient();
+    }
+    if (portalConnecting) {
+      if (WiFi.status() == WL_CONNECTED) {
+        promoteWifiCred(pendingSsid, pendingPass);
+        strlcpy(portalNewIp, WiFi.localIP().toString().c_str(), sizeof(portalNewIp));
+        portalNewChannel = uint8_t(WiFi.channel());
+        portalState = PORTAL_OK;
+        portalConnecting = false;
+        bootSequenceDone = true;
+        wasConnected = true;
+        connecting = false;
+        Serial.printf("Wi-Fi %s | kanal %d\n", portalNewIp, portalNewChannel);
+        printPairingInfo();
+      } else if (uint32_t(now - portalConnectStart) >= WIFI_CONNECT_WINDOW_MS) {
+        strlcpy(portalFailReason, mapDisconnectReason(lastDisconnectReason), sizeof(portalFailReason));
+        portalState = PORTAL_FAIL;
+        portalConnecting = false;
+        WiFi.disconnect(false, false);
+        if (hadPrevCred) {
+          WiFi.begin(prevSsid, prevPass);
+          connecting = true;
+          connectStart = now;
+        } else {
+          esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE);
+        }
+      }
+      vTaskDelay(pdMS_TO_TICKS(10));
+      continue;
+    }
     bool connected = WiFi.status() == WL_CONNECTED;
-    if (!connected) {
+    if (connected) {
+      if (!wasConnected) {
+        wasConnected = true;
+        connecting = false;
+        bootSequenceDone = true;
+        String curSsid = WiFi.SSID();
+        for (int i = 0; i < wifiStore.count; i++) {
+          if (curSsid == wifiStore.list[i].ssid) {
+            promoteWifiCred(wifiStore.list[i].ssid, wifiStore.list[i].pass);
+            break;
+          }
+        }
+        Serial.printf("Wi-Fi %s | kanal %d\n", WiFi.localIP().toString().c_str(), WiFi.channel());
+        printPairingInfo();
+        if (WiFi.channel() != ESPNOW_CHANNEL)
+          Serial.printf("PERINGATAN: router kanal %d, kiri %u. Samakan kanal!\n", WiFi.channel(), ESPNOW_CHANNEL);
+      }
+      if (apActive && now >= WIFI_SETUP_WINDOW_MS && WiFi.softAPgetStationNum() == 0) {
+        stopAp();
+      }
+    } else {
       if (wasConnected) {
         Serial.println("Wi-Fi putus; kontrol lokal tetap jalan.");
         WiFi.disconnect(false, false);
         esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE);
+        wasConnected = false;
         connecting = false;
-        lastWifi = now;
+        lastRetry = now;
       }
-      wasConnected = false;
-      if (connecting && uint32_t(now - lastWifi) >= WIFI_CONNECT_WINDOW_MS) {
-        WiFi.disconnect(false, false);
-        esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE);
-        connecting = false;
+      if (!apActive && bootSequenceDone) {
+        startAp();
       }
-      if (!connecting && uint32_t(now - lastWifi) >= WIFI_RETRY_MS) {
-        lastWifi = now;
+      if (connecting) {
+        if (uint32_t(now - connectStart) >= WIFI_CONNECT_WINDOW_MS) {
+          WiFi.disconnect(false, false);
+          if (!bootSequenceDone && connectIdx + 1 < wifiStore.count) {
+            connectIdx++;
+            WiFi.begin(wifiStore.list[connectIdx].ssid, wifiStore.list[connectIdx].pass);
+            connectStart = now;
+          } else {
+            bootSequenceDone = true;
+            connecting = false;
+            lastRetry = now;
+            esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE);
+            startAp();
+          }
+        }
+      } else if (WiFi.softAPgetStationNum() == 0 && wifiStore.count > 0 &&
+                 uint32_t(now - lastRetry) >= WIFI_RETRY_MS) {
+        lastRetry = now;
+        connectIdx = (connectIdx + 1) % wifiStore.count;
         Serial.println("Mencoba Wi-Fi lagi, tanpa restart ESP.");
-        WiFi.begin(WIFI_SSID, WIFI_PASSWORD, ESPNOW_CHANNEL);
+        WiFi.begin(wifiStore.list[connectIdx].ssid, wifiStore.list[connectIdx].pass);
         connecting = true;
+        connectStart = now;
       }
-      vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    vTaskDelay(pdMS_TO_TICKS(10));
+  }
+}
+
+void firebaseTask(void *) {
+  tls.setInsecure();
+  tls.setHandshakeTimeout(5);
+  uint32_t lastControl = 0, lastTelemetry = 0, lastLog = 0;
+  bool wasConnected = false, pendingEvent = false;
+  RelayEvent event;
+  for (;;) {
+    uint32_t now = millis();
+    if (WiFi.status() != WL_CONNECTED) {
+      if (wasConnected) {
+        tls.stop();
+        wasConnected = false;
+      }
+      vTaskDelay(pdMS_TO_TICKS(200));
       continue;
     }
     if (!wasConnected) {
-      connecting = false;
-      Serial.printf("Wi-Fi %s | kanal %d\n", WiFi.localIP().toString().c_str(), WiFi.channel());
-      printPairingInfo();
-      if (WiFi.channel() != ESPNOW_CHANNEL)
-        Serial.printf("PERINGATAN: router kanal %d, kiri %u. Samakan kanal!\n", WiFi.channel(), ESPNOW_CHANNEL);
       configTime(7 * 3600, 0, "pool.ntp.org", "time.nist.gov", "id.pool.ntp.org");
       lastControl = now - CONTROL_MS;
       lastTelemetry = now - TELEMETRY_MS;
@@ -860,7 +1261,7 @@ void setup() {
   snapshotQueue = xQueueCreate(1, sizeof(Snapshot));
   eventQueue = xQueueCreate(16, sizeof(RelayEvent));
   if (!receiveQueue || !controlQueue || !snapshotQueue || !eventQueue) stopWithError("Queue gagal; relay OFF.");
-  if (!WiFi.mode(WIFI_STA)) stopWithError("Gagal mengaktifkan Wi-Fi STA; relay OFF.");
+  if (!WiFi.mode(WIFI_AP_STA)) stopWithError("Gagal mengaktifkan Wi-Fi AP+STA; relay OFF.");
   WiFi.setSleep(false);
   if (ESPNOW_CHANNEL < 1 || ESPNOW_CHANNEL > 13 ||
       esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE) != ESP_OK ||
@@ -870,6 +1271,8 @@ void setup() {
   beginHumidity();
   scanSensors();
   beginConversion();
+  if (xTaskCreatePinnedToCore(wifiTask, "wifi", 8192, nullptr, 2, nullptr, 0) != pdPASS)
+    stopWithError("Gagal memulai task Wi-Fi.");
   if (xTaskCreatePinnedToCore(firebaseTask, "firebase", 16384, nullptr, 1, nullptr, 0) != pdPASS)
     stopWithError("Gagal memulai task Firebase.");
 }
