@@ -80,8 +80,12 @@
     const hot = ['hot','manual','cycle','cooldown','quota','time-unavailable','stress','stress-berat'].includes(scenario);
     const baseTemp = hot ? 31.4 : scenario === 'stress-normal' ? 23.0 : scenario === 'stress-ringan' ? 26.8 : scenario === 'thi' ? 31.0 : 29.2;
     const raw = { ts: t, measuredTs: t, controlPolicyVersion: scenario==='version2'?2:3, controlBasis: settings.controlBasis, leftOnline: true, leftAgeMs: 800 };
-    const dsMissing = scenario === 'partial' ? [2, 5] : [];
-    const rhMissing = scenario === 'partial' ? [3] : [];
+    const dsMissing = query.has('dsValid')
+      ? Array.from({ length: 6 }, (_, i) => i).slice(Math.max(0, Math.min(6, Number(query.get('dsValid')))))
+      : (scenario === 'partial' ? [2, 5] : []);
+    const rhMissing = query.has('rhValid')
+      ? Array.from({ length: 4 }, (_, i) => i).slice(Math.max(0, Math.min(4, Number(query.get('rhValid')))))
+      : (scenario === 'partial' ? [3] : []);
     const stallMixTemps = [21.5, 25.0, 28.0, 30.5, 34.0, 37.0];
     const stallMixRh = [55.0, 62.0, 72.0, 82.0];
     let dsMask = 0, rhMask = 0, sum = 0, count = 0;

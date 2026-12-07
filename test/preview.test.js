@@ -40,30 +40,20 @@ test('session restoration waits for Firebase rather than a local login flag', ()
 test('redesigned page has unique IDs and retains core control elements', () => {
   const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);
   assert.equal(ids.length, new Set(ids).size);
-  for (const id of ['sensorGrid', 'humidityGrid', 'thiValue', 'chartMetric', 'basisTemperature',
+  for (const id of ['avgTemp', 'avgHumidity', 'thiValue', 'chartMetric', 'basisTemperature',
     'basisThi', 'srcThreshold', 'srcSchedule', 'schedList', 'btnSaveCfg', 'btnSprayOn', 'btnSprayOff',
-    'greetingName', 'accountName', 'accountAvatar', 'sensorDialog', 'btnCloseSensors',
-    'btnTemperatureDetails', 'btnHumidityDetails', 'menuBtn', 'sideClose']) {
+    'greetingName', 'accountName', 'accountAvatar', 'menuBtn', 'sideClose']) {
     assert.ok(ids.includes(id), `missing control: ${id}`);
   }
 });
 
-test('overview shows device state and climate metrics before controls and keeps sensor grids inside a closed dialog', () => {
+test('overview shows device state and climate metrics before controls without per-sensor point views', () => {
   assert.ok(html.indexOf('class="grid summary-grid"') < html.indexOf('class="grid insights-grid"'));
   assert.ok(html.indexOf('id="sprinklerState"') < html.indexOf('id="btnAuto"'));
-  const dialog = html.match(/<dialog\b[^>]*id="sensorDialog"[^>]*>([\s\S]*?)<\/dialog>/);
-  assert.ok(dialog);
-  assert.doesNotMatch(dialog[0].split('>')[0], /\bopen\b/);
-  assert.match(dialog[1], /id="sensorGrid"/);
-  assert.match(dialog[1], /id="humidityGrid"/);
-  assert.match(dialog[1], /data-sensor-panel="temperature" hidden/);
-  assert.match(dialog[1], /data-sensor-panel="humidity" hidden/);
-  const main = html.match(/<main\b[^>]*id="mainContent"[^>]*>([\s\S]*?)<\/main>/)?.[1];
-  assert.ok(main);
-  assert.doesNotMatch(main, /id="(?:sensorGrid|humidityGrid)"/);
-  assert.match(main, /id="btnTemperatureDetails"[^>]*data-sensors="temperature"[^>]*aria-haspopup="dialog"/);
-  assert.match(main, /id="btnHumidityDetails"[^>]*data-sensors="humidity"[^>]*aria-haspopup="dialog"/);
-  assert.doesNotMatch(main, /href="#sensorSection"/);
+  assert.doesNotMatch(html, /id="(?:sensorDialog|sensorGrid|humidityGrid|btnTemperatureDetails|btnHumidityDetails|dsSummary|humidityCount)"/);
+  assert.doesNotMatch(html, /Lihat titik|6 titik|4 titik/);
+  assert.match(html, /<span class="metric-source">DS18B20<\/span>/);
+  assert.match(html, /<span class="metric-source">DHT22<\/span>/);
 });
 
 test('sidebar starts closed and inert, with an accessible toggle', () => {

@@ -7,16 +7,16 @@ fs.mkdirSync(out, { recursive: true });
 (async () => {
   const browser = await chromium.launch({ channel: 'msedge' });
   const results = [], failures = [];
-  async function open(width, theme, motion, scenario = 'live') {
+  async function open(width, theme, motion, scenario = 'live', extraQuery = '') {
     const context = await browser.newContext({ viewport: { width, height: 960 }, reducedMotion: motion });
     await context.addInitScript(theme => localStorage.setItem('scs_theme', theme), theme);
     const page = await context.newPage(), errors = [], external = [];
     page.setDefaultTimeout(5000);
     page.on('pageerror', error => errors.push(error.message));
     page.on('request', request => { if (!/^(http:\/\/127\.0\.0\.1:8766\/|data:)/.test(request.url())) external.push(request.url()); });
-    await page.goto(`http://127.0.0.1:8766/?scenario=${scenario}&clock=fixed&burst=0&interval=600000`);
+    await page.goto(`http://127.0.0.1:8766/?scenario=${scenario}&clock=fixed&burst=0&interval=600000${extraQuery}`);
     await page.waitForFunction(() => !document.getElementById('sessionPanel').offsetHeight);
-    await page.waitForFunction(() => document.getElementById('avgTemp').textContent !== '—' || ['unknown','stale'].includes(new URLSearchParams(location.search).get('scenario')));
+    await page.waitForFunction(() => document.getElementById('avgTemp').textContent !== '—' || ['unknown','stale'].includes(new URLSearchParams(location.search).get('scenario')) || new URLSearchParams(location.search).get('dsValid') === '0');
     return { context, page, errors, external };
   }
   async function admin(page, width) {
@@ -53,11 +53,8 @@ fs.mkdirSync(out, { recursive: true });
       const minute = Number(await page.locator('[data-v=m]').inputValue()); await page.keyboard.press('Enter');
       assert.equal(Number(await page.locator('[data-v=m]').inputValue()), (minute+1)%60);
       await page.keyboard.press('Escape');
-      await page.locator('#btnTemperatureDetails').focus(); await page.keyboard.press('Enter');
-      await page.waitForFunction(() => document.getElementById('sensorDialog').open);
-      await page.keyboard.press('Tab'); await page.keyboard.press('Escape');
-      await page.waitForFunction(() => !document.getElementById('sensorDialog').open);
-      assert.equal(await page.evaluate(() => document.activeElement.id), 'btnTemperatureDetails');
+      assert.equal(await page.locator('#btnTemperatureDetails, #btnHumidityDetails, #sensorDialog').count(), 0);
+      assert.equal(/Lihat titik|6 titik|4 titik|sebagian sensor|\d+\/[46]\s*(?:DS|DHT)/i.test(await page.locator('.summary-grid').textContent()), false);
       console.log('Sensors',name);
       await page.locator('#btnManual').focus(); await page.keyboard.press('Enter');
       await page.locator('#btnSprayOn').focus(); await page.keyboard.press('Enter');
@@ -87,6 +84,42 @@ fs.mkdirSync(out, { recursive: true });
       assert.deepEqual(errors,[]); assert.deepEqual(external,[]);
       results.push({ name, overviewAxe, adminAxe, hoverChanged:true, keyboard:true, rapidThemeFlips:8, errors, external });
     } catch(error) { failures.push({ name, error:error.stack, errors }); console.error(name,error.message); }
+    await context.close();
+  }
+  for (const { ds, rh } of [{ ds: 6, rh: 4 }, { ds: 4, rh: 2 }, { ds: 1, rh: 1 }, { ds: 0, rh: 0 }]) {
+    const { context, page, errors, external } = await open(1535, 'light', 'reduce', 'live', `&dsValid=${ds}&rhValid=${rh}`);
+    try {
+      assert.equal(await page.locator('#btnTemperatureDetails, #btnHumidityDetails, #sensorDialog').count(), 0);
+      const summaryText = await page.locator('.summary-grid').textContent();
+      assert.equal(/Lihat titik|6 titik|4 titik|sebagian sensor|\d+\/[46]\s*(?:DS|DHT|valid)/i.test(summaryText), false);
+      if (ds === 0) {
+        assert.equal(await page.locator('#avgTemp').textContent(), '—');
+        assert.equal(await page.locator('#avgStatus').textContent(), 'DATA BELUM TERSEDIA');
+      } else {
+        const expectedAvg = await page.evaluate(() => {
+          const raw = SCS_SYNTHETIC.advance(0);
+          const vals = [1, 2, 3, 4, 5, 6].map(i => raw['t' + i]).filter(v => typeof v === 'number');
+          return (Math.round(vals.reduce((a, b) => a + b, 0) / vals.length * 100) / 100).toFixed(1);
+        });
+        assert.equal(await page.locator('#avgTemp').textContent(), expectedAvg);
+        assert.match(await page.locator('#avgStatus').textContent(), /^(?:DI BAWAH RENTANG PENDEKATAN|MENDEKATI THRESHOLD|THRESHOLD SUHU TERCAPAI)$/);
+      }
+      if (rh === 0) {
+        assert.equal(await page.locator('#avgHumidity').textContent(), '—');
+        assert.equal(await page.locator('#humidityStatus').textContent(), 'DATA BELUM TERSEDIA');
+      } else {
+        const expectedRh = await page.evaluate(() => {
+          const raw = SCS_SYNTHETIC.advance(0);
+          const vals = [1, 2, 3, 4].map(i => raw['h' + i]).filter(v => typeof v === 'number');
+          return (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1);
+        });
+        assert.equal(await page.locator('#avgHumidity').textContent(), expectedRh);
+        assert.equal(await page.locator('#humidityStatus').textContent(), 'TERPANTAU');
+        assert.equal(await page.locator('#humidityStatus').getAttribute('class'), 'status-pill normal');
+      }
+      results.push({ name: `valid-${ds}-${rh}`, errors, external });
+      assert.deepEqual(errors, []); assert.deepEqual(external, []);
+    } catch (error) { failures.push({ name: `valid-${ds}-${rh}`, error: error.stack, errors }); console.error(`valid-${ds}-${rh}`, error.message); }
     await context.close();
   }
   for (const scenario of ['unknown','stale','version2','cooldown','quota','time-unavailable','cycle']) {

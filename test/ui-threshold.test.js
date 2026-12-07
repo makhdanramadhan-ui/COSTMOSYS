@@ -7,7 +7,7 @@ const C = require('../js/control.js');
 const T = require('../js/telemetry.js');
 const app = fs.readFileSync(path.join(__dirname, '../js/app.js'), 'utf8');
 const source = app.slice(app.indexOf('const profileOf ='), app.indexOf('function markSettingsDirty'))
-  + app.slice(app.indexOf('function tempColor('), app.indexOf('function refreshTelemetry('))
+  + app.slice(app.indexOf('function zoneOf('), app.indexOf('function refreshTelemetry('))
   + app.slice(app.indexOf('function drawChart('), app.indexOf("window.addEventListener('resize', drawChart)"));
 
 function setup(basis = 'temperature') {
@@ -61,10 +61,8 @@ test('saved THI shows only the user THI threshold and neutral temperature detail
   assert.equal(ui.$('thiStatus').textContent, 'THRESHOLD THI TERCAPAI');
   assert.equal(ui.$('avgStatus').textContent, 'MONITORING SUHU');
   assert.equal(ui.$('avgStatus').className, 'status-pill neutral');
-  for (let i = 0; i < 6; i++) {
-    assert.equal(ui.$('sensor' + i).querySelector('.s-state').textContent, 'TERBACA · MONITORING');
-    assert.equal(ui.$('sensor' + i).querySelector('.s-temp').style.color, '--txt');
-  }
+  assert.equal(ui.$('zoneTemp').dataset.state, 'off');
+  assert.equal(ui.$('zoneTemp').dataset.zone, '');
 });
 
 test('draft basis/threshold edits cannot change saved summary visibility or comparisons', () => {
@@ -112,6 +110,8 @@ test('inactive partial temperature stays monitoring; stale data is never shown a
   ui.render();
   assert.equal(ui.$('avgStatus').textContent, 'MONITORING SUHU');
   assert.equal(ui.$('avgStatus').className, 'status-pill neutral');
+  assert.equal(ui.$('humidityStatus').textContent, 'TERPANTAU');
+  assert.equal(ui.$('humidityStatus').className, 'status-pill normal');
   assert.notEqual(ui.$('thiValue').textContent, '—');
   const stale = T.view(ui.context.telemetry, ui.context.telemetry.ts + 20000);
   Object.assign(ui.context, { sensorView: stale, temps: stale.s, humidities: stale.h });

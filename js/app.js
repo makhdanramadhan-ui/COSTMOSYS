@@ -1,5 +1,4 @@
 const $ = (id) => document.getElementById(id);
-const SENSOR_NAMES = ['Titik 1 • Depan', 'Titik 2 • Depan', 'Titik 3 • Tengah', 'Titik 4 • Tengah', 'Titik 5 • Belakang', 'Titik 6 • Belakang'];
 const COLORS = ['#bd6b3a','#9b831e','#328b70','#4a86ae','#9272bd','#b96787'];
 const PAGE_TITLES = { dash:'Overview', log:'Riwayat sensor', event:'Aktivitas sprinkler', herd:'Aktivitas Sapi', admin:'Dashboard Admin' };
 
@@ -88,23 +87,6 @@ function tickClock(){
 }
 setInterval(tickClock, 1000); tickClock();
 
-let renderedCount = 6;
-function buildGrid(count){
-  renderedCount = count;
-  const g = $('sensorGrid'); g.innerHTML = '';
-  g.style.display = count === 0 ? 'none' : '';
-  $('noSensor').style.display = count === 0 ? 'block' : 'none';
-  for (let i = 0; i < count; i++){
-    const d = document.createElement('div');
-    d.className = 'sensor'; d.id = 'sensor'+i;
-    d.innerHTML = `<div class="sensor-meta"><span>DS${i+1}</span><span>${i < 3 ? 'KANAN' : 'KIRI'}</span></div><div class="s-name">${SENSOR_NAMES[i]}</div>
-      <div class="s-temp">—</div>
-      <div class="bar"><i></i></div>
-       <div class="s-state off"></div>`;
-    g.appendChild(d);
-  }
-  renderLegend();
-}
 function renderLegend(){
   const leg = $('legend'); leg.innerHTML = '';
   const rh = $('chartMetric').value === 'humidity';
@@ -115,9 +97,6 @@ function renderLegend(){
     leg.appendChild(s);
   }
 }
-function buildHumidityGrid(){
-  $('humidityGrid').innerHTML = Array.from({length:4}, (_,i) => `<div class="sensor humidity-sensor" id="humidity${i}"><div class="sensor-meta"><span>DHT${i+1}</span><span>${i < 2 ? 'KANAN' : 'KIRI'}</span></div><div class="s-name">Kelembapan udara</div><div class="s-temp">—</div><div class="bar"><i></i></div><div class="dht-companion hint">Suhu DHT: —</div><div class="s-state off"></div></div>`).join('');
-}
 function buildLogHead(count){
   const tr = $('logHead'); if (!tr) return;
   let h = '<th>Waktu (WIB)</th>';
@@ -125,13 +104,6 @@ function buildLogHead(count){
   for (let i = 1; i <= 4; i++) h += `<th>DHT${i} %RH</th>`;
   h += '<th>Rata² DS</th><th>Rata² RH</th><th>THI</th><th>Status dasar terpilih</th><th>Sprinkler</th>';
   tr.innerHTML = h;
-}
-function tempColor(t){
-  const profile=profileOf('temperature');
-  const style=getComputedStyle(document.documentElement);
-  if (!isAppliedBasis('temperature')) return style.getPropertyValue('--txt');
-  const zone=zoneOf(t,profile);
-  return style.getPropertyValue(zone==='hot' ? '--negative-txt' : zone==='warn' ? '--warning-txt' : '--positive-txt');
 }
 function zoneOf(value, profile){
   if (!SCSTelemetry.finite(value)) return null;
@@ -183,28 +155,6 @@ function renderSensors(){
   const temperatureActive=isAppliedBasis('temperature'), thiActive=isAppliedBasis('thi');
   document.querySelectorAll('[data-threshold-basis]').forEach(el=>{ el.hidden=!isAppliedBasis(el.dataset.thresholdBasis); });
   const shown = temps.filter(SCSTelemetry.finite);
-  temps.forEach((t,i)=>{
-    const el = $('sensor'+i); if(!el) return;
-    const valid = SCSTelemetry.finite(t);
-    el.classList.toggle('sensor-unavailable', !valid);
-    if (!valid){
-      el.querySelector('.s-temp').textContent = '—';
-      el.querySelector('.bar i').style.width = '0%';
-      const st = el.querySelector('.s-state'); st.className = 's-state off';
-      st.textContent = '';
-      return;
-    }
-    el.querySelector('.s-temp').textContent = t.toFixed(1)+'°C';
-    el.querySelector('.s-temp').style.color = tempColor(t);
-    const pct = Math.min(100, Math.max(4, (t-25)/(38-25)*100));
-    const bar = el.querySelector('.bar i');
-    bar.style.width = pct+'%'; bar.style.background = tempColor(t);
-    const st = el.querySelector('.s-state');
-    if (!temperatureActive){ st.textContent = 'TERBACA · MONITORING'; st.className = 's-state off'; }
-    else if (zoneOf(t, tempProfile) === 'hot'){ st.textContent = 'THRESHOLD TERCAPAI'; st.className = 's-state hot'; }
-    else if (zoneOf(t, tempProfile) === 'warn'){ st.textContent = 'MENDEKATI THRESHOLD'; st.className = 's-state warn'; }
-    else { st.textContent = 'DI BAWAH RENTANG PENDEKATAN'; st.className = 's-state ok'; }
-  });
   const avg = sensorView.avg;
   $('avgTemp').textContent = fmtValue(avg);
   $('minTemp').textContent = shown.length ? Math.min(...shown).toFixed(1)+'°C' : '—';
@@ -216,33 +166,14 @@ function renderSensors(){
   else if (zoneOf(avg, tempProfile) === 'hot'){ pill.textContent='THRESHOLD SUHU TERCAPAI'; pill.className='status-pill bahaya'; }
   else if (zoneOf(avg, tempProfile) === 'warn'){ pill.textContent='MENDEKATI THRESHOLD'; pill.className='status-pill waspada'; }
   else { pill.textContent='DI BAWAH RENTANG PENDEKATAN'; pill.className='status-pill normal'; }
-  const dsum=$('dsSummary');
-  dsum.hidden = !sensorView.complete;
-  dsum.textContent = sensorView.complete ? '6/6 DS valid' + (sensorView.legacy ? ' · firmware lama' : '') : '';
-  $('sensorTitle').textContent = '6 titik suhu kandang';
-  $('noSensor').style.display = telemetry && !shown.length ? '' : 'none';
-  $('updateAge').textContent = sensorView.ts ? 'Update ' + new Date(sensorView.ts).toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta'}) + ' WIB · ' + (sensorView.online ? 'terkini' : 'kedaluwarsa') : 'Belum ada telemetry';
-  humidities.forEach((h,i) => {
-    const el = $('humidity'+i), valid = SCSTelemetry.finite(h); if (!el) return;
-    el.classList.toggle('sensor-unavailable', !valid);
-    el.querySelector('.s-temp').textContent = valid ? h.toFixed(1) + '%' : '—';
-    el.querySelector('.bar i').style.width = valid ? h + '%' : '0%';
-    el.querySelector('.dht-companion').textContent = 'Suhu DHT: ' + fmtValue(sensorView.d[i]) + ' °C';
-    const st = el.querySelector('.s-state'); st.className = 's-state ' + (valid ? 'ok' : 'off');
-    st.textContent = valid ? 'TERBACA' : '';
-  });
   const goodRH = humidities.filter(SCSTelemetry.finite);
   $('avgHumidity').textContent = fmtValue(sensorView.humidityAvg);
   $('minHumidity').textContent = goodRH.length ? Math.min(...goodRH).toFixed(1)+'%' : '—';
   $('maxHumidity').textContent = goodRH.length ? Math.max(...goodRH).toFixed(1)+'%' : '—';
-  const hc=$('humidityCount');
-  hc.hidden = !sensorView.humidityComplete;
-  hc.textContent = sensorView.humidityComplete ? '4/4 valid' : '';
-  $('rhSummary').textContent = sensorView.humidityComplete ? '4/4 DHT valid · RH untuk THI' : 'RH untuk THI';
   const hs=$('humidityStatus');
-  hs.hidden = !sensorView.humidityComplete && goodRH.length > 0;
-  hs.textContent = sensorView.humidityComplete ? '4 TITIK TERPANTAU' : goodRH.length ? '' : 'DATA BELUM TERSEDIA';
-  hs.className = 'status-pill ' + (sensorView.humidityComplete ? 'normal' : 'neutral');
+  hs.hidden = false;
+  hs.textContent = SCSTelemetry.finite(sensorView.humidityAvg) ? 'TERPANTAU' : 'DATA BELUM TERSEDIA';
+  hs.className = 'status-pill ' + (SCSTelemetry.finite(sensorView.humidityAvg) ? 'normal' : 'neutral');
   $('thiValue').textContent=fmtValue(sensorView.thi);
   $('thiInputTemp').textContent = SCSTelemetry.finite(avg) ? avg.toFixed(1)+'°C' : '—';
   $('thiInputRh').textContent = SCSTelemetry.finite(sensorView.humidityAvg) ? sensorView.humidityAvg.toFixed(1)+'%' : '—';
@@ -1445,7 +1376,7 @@ function setAuthView(ok, email=''){
   $('sessionPanel').setAttribute('aria-busy','false');
   $('appShell').dataset.state=ok ? 'ready' : 'loading';
   $('appShell').setAttribute('aria-busy','false');
-  if (!ok){ closeSensors(false); closeSide(); closePicker(); closeConfirm(false); }
+  if (!ok){ closeSide(); closePicker(); closeConfirm(false); }
   const nextView=ok ? $('appShell') : $('authPanel');
   if (nextView.hidden){ nextView.classList.remove('view-in'); void nextView.offsetWidth; nextView.classList.add('view-in'); }
   $('appShell').hidden=!ok;
@@ -1498,7 +1429,7 @@ function fbConnect(){
       telemetryResolved=false;herdResolved=false;herdFailed=false;herdDays=null;
       accessRevision++;
       accessState=SCSAccess.normalize(record);window.smartcowAccess=accessState;
-      closeSensors(false);closePicker();closeConfirm(false);
+      closePicker();closeConfirm(false);
       controlLoaded=false;settingsDirty=false;telemetry=null;lastUpdate=null;history=[];logs=[];events=[];
       $('settingsStatus').textContent='';
       sprinklerOn=false;
@@ -1642,7 +1573,7 @@ function reducedMotion(){ return window.matchMedia('(prefers-reduced-motion: red
 let sideOverlayTimer=null;
 function syncScrollLock(){
   const drawer=$('sidebar').classList.contains('open') && mobileNavigation();
-  document.body.style.overflow=drawer || $('sensorDialog').open ? 'hidden' : '';
+  document.body.style.overflow=drawer ? 'hidden' : '';
   document.querySelector('.workspace').inert=drawer;
 }
 function setSide(open){
@@ -1673,47 +1604,8 @@ function setSide(open){
   });
   requestAnimationFrame(drawChart);
 }
-function openSide(){ closeSensors(false); closePicker(); setSide(true); }
+function openSide(){ closePicker(); setSide(true); }
 function closeSide(){ const wasOpen=$('sidebar').classList.contains('open'); setSide(false); if(wasOpen && fbConnected) $('menuBtn').focus(); }
-let sensorReturnFocus=null, sensorCloseTimer=null, sensorCloseHandler=null;
-function cancelSensorClose(){
-  clearTimeout(sensorCloseTimer);
-  if (sensorCloseHandler) $('sensorDialog').removeEventListener('animationend',sensorCloseHandler);
-  sensorCloseHandler=null;
-  $('sensorDialog').classList.remove('is-closing');
-}
-function openSensors(kind, trigger){
-  if (!hasAccess('monitor') || !fbConnected || !['temperature','humidity'].includes(kind)) return;
-  cancelSensorClose();
-  closeSide(); closePicker();
-  sensorReturnFocus=trigger;
-  $('sensorDialogTitle').textContent=kind==='temperature' ? 'Detail 6 sensor suhu DS18B20' : 'Detail 4 sensor kelembapan DHT22';
-  document.querySelectorAll('[data-sensor-panel]').forEach(panel=>{ panel.hidden=panel.dataset.sensorPanel!==kind; });
-  renderSensors();
-  if (!$('sensorDialog').open) $('sensorDialog').showModal();
-  $('sensorDialog').scrollTop=0;
-  syncScrollLock();
-  $('btnCloseSensors').focus();
-}
-function closeSensors(restoreFocus=true){
-  const dialog=$('sensorDialog');
-  if (!dialog.open) return;
-  if (dialog.classList.contains('is-closing') && restoreFocus) return;
-  cancelSensorClose();
-  const finish=()=>{
-    cancelSensorClose();
-    dialog.close();
-    document.querySelectorAll('[data-sensor-panel]').forEach(panel=>{ panel.hidden=true; });
-    syncScrollLock();
-    if (restoreFocus && fbConnected && sensorReturnFocus?.isConnected) sensorReturnFocus.focus({preventScroll:true});
-    sensorReturnFocus=null;
-  };
-  if (!restoreFocus || !fbConnected || reducedMotion()){ finish(); return; }
-  sensorCloseHandler=e=>{ if(e.target===dialog && e.animationName==='sensor-dialog-out') finish(); };
-  dialog.addEventListener('animationend',sensorCloseHandler);
-  dialog.classList.add('is-closing');
-  sensorCloseTimer=setTimeout(finish,240);
-}
 let selectedPage='dash';
 function applyAccessView(){
   const loading=!authResolved,monitor=hasAccess('monitor'),admin=hasAccess('admin');
@@ -1737,7 +1629,6 @@ function applyAccessView(){
   liveCamController?.sync();
 }
 function showPage(p){
-  closeSensors(false);
   if (!['log','event','herd','admin'].includes(p)) p = 'dash';
   if(p==='admin'&&!hasAccess('admin') || ['log','event','herd'].includes(p)&&!hasAccess('monitor'))p='dash';
   selectedPage=p;
@@ -1774,7 +1665,6 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape'){
-    if ($('sensorDialog').open){ e.preventDefault(); closeSensors(); return; }
     if (selectedStallId && selectedPage === 'herd'){
       const returnId = selectedStallId;
       selectedStallId = null;
@@ -1785,7 +1675,7 @@ document.addEventListener('keydown', (e) => {
     closeSide(); closeConfirm(false); closePicker();
   }
   if (e.key === 'Tab'){
-    const modal = $('sensorDialog').open ? $('sensorDialog') : !$('confirmOverlay').hidden ? $('confirmOverlay') : mobileNavigation() && $('sidebar').classList.contains('open') ? $('sidebar') : null;
+    const modal = !$('confirmOverlay').hidden ? $('confirmOverlay') : mobileNavigation() && $('sidebar').classList.contains('open') ? $('sidebar') : null;
     if (!modal) return;
     const focusable=[...modal.querySelectorAll('button:not(:disabled), a[href], input:not(:disabled)')].filter(el=>el.getClientRects().length);
     const first=focusable[0], last=focusable.at(-1);
@@ -1793,13 +1683,6 @@ document.addEventListener('keydown', (e) => {
     else if(!e.shiftKey && document.activeElement===last){ e.preventDefault(); first.focus(); }
   }
 });
-document.querySelectorAll('[data-sensors]').forEach(button=>button.addEventListener('click',()=>openSensors(button.dataset.sensors,button)));
-$('btnCloseSensors').addEventListener('click',()=>closeSensors());
-$('sensorDialog').addEventListener('cancel',e=>{ e.preventDefault(); closeSensors(); });
-let sensorBackdropDown=false;
-function outsideSensorDialog(e){ const r=$('sensorDialog').getBoundingClientRect(); return e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom; }
-$('sensorDialog').addEventListener('pointerdown',e=>{ sensorBackdropDown=e.target===$('sensorDialog') && outsideSensorDialog(e); });
-$('sensorDialog').addEventListener('click',e=>{ if(sensorBackdropDown && e.target===$('sensorDialog') && outsideSensorDialog(e)) closeSensors(); sensorBackdropDown=false; });
 $('confirmYes').onclick = () => closeConfirm(true);
 $('confirmAlt').onclick = () => closeConfirm('alt');
 $('confirmNo').onclick = () => closeConfirm(false);
@@ -1849,7 +1732,7 @@ $('btnLiveCamRetry').addEventListener('click', () => liveCamController.retry());
 document.addEventListener('visibilitychange', () => liveCamController.sync());
 window.addEventListener('pagehide', () => liveCamController.destroy());
 history=[]; logs=[]; events=[];
-buildGrid(6); buildHumidityGrid(); buildLogHead(6); syncButtons(); renderSensors(); renderLogs(); renderEvents(); drawChart(); renderSprinkler(); renderHerd(); renderConditions();
+renderLegend(); buildLogHead(6); syncButtons(); renderSensors(); renderLogs(); renderEvents(); drawChart(); renderSprinkler(); renderHerd(); renderConditions();
 try { showPage(localStorage.getItem('scs_page') || 'dash'); } catch { showPage('dash'); }
 document.title='Memuat — COSTMOSYS';
 $('localPreviewNotice').hidden=!['localhost','127.0.0.1','::1','[::1]'].includes(location.hostname);
