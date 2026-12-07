@@ -481,8 +481,8 @@ function renderCowStallDetail(cow, summary) {
   };
   addItem('Skor indikasi stres', cow.score !== null ? `${cow.score}% (${cow.category})` : cow.category);
   addItem('Postur (bobot 30%)', cow.posturePts !== null ? `${postureText} · ${cow.posturePts}/30 poin` : postureText);
-  addItem('Suhu lokal (DS18B20)', cow.tempC !== null ? `${NUM_ID.format(cow.tempC)} °C · ${cow.dsLabel}${cow.dsExact ? '' : ' (sensor tetangga)'}` : '—');
-  addItem('Kelembapan lokal (DHT22)', cow.rhPct !== null ? `${NUM_ID.format(cow.rhPct)}% · ${cow.dhtLabel}${cow.dhtExact ? '' : ' (sensor tetangga)'}` : '—');
+  addItem('Suhu lokal', cow.tempC !== null ? `${NUM_ID.format(cow.tempC)} °C` : '—');
+  addItem('Kelembapan lokal', cow.rhPct !== null ? `${NUM_ID.format(cow.rhPct)}%` : '—');
   addItem('Iklim lokal (bobot 70%)', cow.thi !== null ? `THI ${NUM_ID.format(cow.thi)} · ${cow.climatePts}/70 poin` : (cow.climateMode === 'temp_only' ? `Estimasi suhu tanpa RH · ${cow.climatePts}/70 poin` : '—'));
   addItem('Sumber postur', sourceText);
   addItem('Durasi hari ini (berdiri / berbaring)', `${NUM_ID.format(cow.standingHours)} jam / ${NUM_ID.format(cow.lyingHours)} jam`);
