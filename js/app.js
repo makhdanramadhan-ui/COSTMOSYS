@@ -131,7 +131,7 @@ function placeZones(avg, complete){
       ? 'Mode manual: threshold tidak dipakai dan sprinkler hanya mengikuti tombol. Pembacaan sensor tetap tersedia.'
       : 'Indikator threshold suhu belum aktif. Pilih dasar Suhu lalu simpan untuk melihat indikator. Pembacaan sensor tetap tersedia.';
   for (const name of ['ok','warn','hot']) box.querySelector('.zone-legend .zone-' + name).classList.toggle('active', zone === name);
-  mark.hidden = !zone;
+  mark.hidden = !(complete && SCSTelemetry.finite(avg));
   if (!mark.hidden) mark.style.left = at(avg) + '%';
   $('zoneLo').textContent = String(lo); $('zoneHi').textContent = String(hi);
 }
@@ -158,7 +158,7 @@ function renderSensors(){
   $('thresholdLabel').textContent = controlLoaded ? tempProfile.threshold.toFixed(1)+'°C' : '—';
   const pill = $('avgStatus');
   if (!SCSTelemetry.finite(avg)){ pill.textContent='DATA BELUM TERSEDIA'; pill.className='status-pill neutral'; }
-  else if (!temperatureActive){ pill.textContent='MONITORING SUHU'; pill.className='status-pill neutral'; }
+  else if (!temperatureActive){ pill.textContent='TERPANTAU'; pill.className='status-pill normal'; }
   else if (zoneOf(avg, tempProfile) === 'hot'){ pill.textContent='THRESHOLD SUHU TERCAPAI'; pill.className='status-pill bahaya'; }
   else if (zoneOf(avg, tempProfile) === 'warn'){ pill.textContent='MENDEKATI THRESHOLD'; pill.className='status-pill waspada'; }
   else { pill.textContent='DI BAWAH RENTANG PENDEKATAN'; pill.className='status-pill normal'; }
@@ -178,7 +178,7 @@ function renderSensors(){
   $('thiSummary').textContent='THI agregat, bukan per titik';
   const thiPill=$('thiStatus');
   if (!SCSTelemetry.finite(sensorView.thi)){ thiPill.textContent='DATA BELUM TERSEDIA'; thiPill.className='status-pill neutral'; }
-  else if (!thiActive){ thiPill.textContent='MONITORING THI'; thiPill.className='status-pill neutral'; }
+  else if (!thiActive){ thiPill.textContent='TERPANTAU'; thiPill.className='status-pill normal'; }
   else { thiPill.textContent=sensorView.thi>=thiProfile.threshold ? 'THRESHOLD THI TERCAPAI' : 'DI BAWAH THRESHOLD THI'; thiPill.className='status-pill '+(sensorView.thi>=thiProfile.threshold ? 'waspada' : 'normal'); }
   for (const [id, name, online] of [['rightNode','Perangkat utama',sensorView.online],['leftNode','Sensor tambahan',sensorView.leftOnline]]){
     $(id).textContent = `${name} · ${online ? 'online' : 'belum terhubung'}`; $(id).classList.toggle('online', online);

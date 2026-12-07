@@ -50,8 +50,8 @@ test('saved Suhu shows only the user temperature threshold and neutral THI monit
   assert.deepEqual(ui.wrappers.map(el => el.hidden), [false, true]);
   assert.equal(ui.$('thresholdLabel').textContent, '31.5°C');
   assert.equal(ui.$('thiValue').textContent, '81.4');
-  assert.equal(ui.$('thiStatus').textContent, 'MONITORING THI');
-  assert.equal(ui.$('thiStatus').className, 'status-pill neutral');
+  assert.equal(ui.$('thiStatus').textContent, 'TERPANTAU');
+  assert.equal(ui.$('thiStatus').className, 'status-pill normal');
 });
 
 test('saved THI shows only the user THI threshold and neutral temperature details/colors', () => {
@@ -59,8 +59,8 @@ test('saved THI shows only the user THI threshold and neutral temperature detail
   assert.deepEqual(ui.wrappers.map(el => el.hidden), [true, false]);
   assert.equal(ui.$('thiThresholdLabel').textContent, '79.5');
   assert.equal(ui.$('thiStatus').textContent, 'THRESHOLD THI TERCAPAI');
-  assert.equal(ui.$('avgStatus').textContent, 'MONITORING SUHU');
-  assert.equal(ui.$('avgStatus').className, 'status-pill neutral');
+  assert.equal(ui.$('avgStatus').textContent, 'TERPANTAU');
+  assert.equal(ui.$('avgStatus').className, 'status-pill normal');
   assert.equal(ui.$('zoneTemp').dataset.state, 'off');
   assert.equal(ui.$('zoneTemp').dataset.zone, '');
 });
@@ -71,7 +71,7 @@ test('draft basis/threshold edits cannot change saved summary visibility or comp
   ui.render();
   assert.deepEqual(ui.wrappers.map(el => el.hidden), [false, true]);
   assert.equal(ui.$('thresholdLabel').textContent, '31.5°C');
-  assert.equal(ui.$('thiStatus').textContent, 'MONITORING THI');
+  assert.equal(ui.$('thiStatus').textContent, 'TERPANTAU');
   ui.context.appliedCfg = C.normalize({ controlBasis: 'thi', threshold: 88 });
   ui.render();
   assert.deepEqual(ui.wrappers.map(el => el.hidden), [true, false]);
@@ -84,8 +84,8 @@ test('unloaded configuration hides both thresholds rather than displaying cached
   assert.deepEqual(ui.wrappers.map(el => el.hidden), [true, true]);
   assert.equal(ui.$('thresholdLabel').textContent, '—');
   assert.equal(ui.$('thiThresholdLabel').textContent, '—');
-  assert.equal(ui.$('avgStatus').textContent, 'MONITORING SUHU');
-  assert.equal(ui.$('thiStatus').textContent, 'MONITORING THI');
+  assert.equal(ui.$('avgStatus').textContent, 'TERPANTAU');
+  assert.equal(ui.$('thiStatus').textContent, 'TERPANTAU');
 });
 
 test('manual mode drops every threshold indicator even when the reading is above it', () => {
@@ -94,10 +94,13 @@ test('manual mode drops every threshold indicator even when the reading is above
     ui.context.appliedCfg = C.normalize({ mode: 'manual', controlBasis: basis, profiles: { temperature: { threshold: 20 }, thi: { threshold: 60 } } });
     ui.render();
     assert.deepEqual(ui.wrappers.map(el => el.hidden), [true, true]);
-    assert.equal(ui.$('avgStatus').textContent, 'MONITORING SUHU');
-    assert.equal(ui.$('thiStatus').textContent, 'MONITORING THI');
+    assert.equal(ui.$('avgStatus').textContent, 'TERPANTAU');
+    assert.equal(ui.$('avgStatus').className, 'status-pill normal');
+    assert.equal(ui.$('thiStatus').textContent, 'TERPANTAU');
+    assert.equal(ui.$('thiStatus').className, 'status-pill normal');
     assert.equal(ui.$('zoneTemp').dataset.zone, '');
     assert.equal(ui.$('zoneTemp').dataset.state, 'off');
+    assert.equal(ui.$('zoneTemp').querySelector('.ruler-mark').hidden, false);
     ui.$('chartMetric').value = basis; ui.draw();
     assert.equal(ui.dashes.some(dash => dash.length > 0), false);
   }
@@ -108,8 +111,8 @@ test('inactive partial temperature stays monitoring; stale data is never shown a
   const partial = T.view({ ...ui.context.telemetry, validMask: 31, validCount: 5 });
   Object.assign(ui.context, { sensorView: partial, temps: partial.s, humidities: partial.h });
   ui.render();
-  assert.equal(ui.$('avgStatus').textContent, 'MONITORING SUHU');
-  assert.equal(ui.$('avgStatus').className, 'status-pill neutral');
+  assert.equal(ui.$('avgStatus').textContent, 'TERPANTAU');
+  assert.equal(ui.$('avgStatus').className, 'status-pill normal');
   assert.equal(ui.$('humidityStatus').textContent, 'TERPANTAU');
   assert.equal(ui.$('humidityStatus').className, 'status-pill normal');
   assert.notEqual(ui.$('thiValue').textContent, '—');
