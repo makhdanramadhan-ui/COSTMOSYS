@@ -125,7 +125,7 @@ di-upload, atau disalin ke repositori/dokumen; rotasi secret jika pernah terseba
 ## Kesiapan deployment (belum dijalankan)
 
 Terperiksa hanya-baca: `firebase-tools` 15.18.0, login `m.akhdanramadhan@apps.ipb.ac.id`, project
-`smartcow-de25f` ACTIVE, site Hosting `smartcow-de25f` (`https://smartcow-de25f.web.app`,
+`smartcow-de25f` ACTIVE, site Hosting `costmosys` (`https://costmosys.web.app`, site lama `smartcow-de25f` redirect 301 ke `costmosys.web.app`,
 app id `1:545959235832:web:d7ee7ec89f8f92a4a72b0d`). `firebase.json` memakai `public/`, predeploy
 `node scripts/prepare-hosting.cjs`, serta header cache HTML `no-cache`.
 

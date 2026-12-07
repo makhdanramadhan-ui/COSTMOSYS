@@ -58,7 +58,7 @@ Antarmuka berbahasa Indonesia menampilkan ringkasan suhu, kelembapan, THI, statu
 
 Dashboard dibangun tanpa framework UI, dengan tema terang/gelap, navigasi responsif, popup rincian sensor, dan dukungan reduced motion. Penanganan sesi menunggu pemulihan identitas serta izin sebelum membuka konten privat. Logout atau perubahan akses membersihkan data tampilan dan subscription terkait.
 
-Publikasi web menggunakan allowlist aset melalui `scripts/prepare-hosting.cjs`. Firmware, konfigurasi privat, dan berkas pengembangan tidak ikut diterbitkan. Alamat Hosting proyek: [smartcow-de25f.web.app](https://smartcow-de25f.web.app).
+Publikasi web menggunakan allowlist aset melalui `scripts/prepare-hosting.cjs`. Firmware, konfigurasi privat, dan berkas pengembangan tidak ikut diterbitkan. Alamat Hosting proyek: [costmosys.web.app](https://costmosys.web.app).
 
 ## Computer vision untuk CCTV
 
@@ -72,7 +72,7 @@ Detail dataset, konfigurasi training, bobot `best.pt`, contoh label versus predi
 
 ### Demo deteksi langsung
 
-Rekaman berikut menampilkan halaman **Aktivitas Sapi** pada dashboard [smartcow-de25f.web.app](https://smartcow-de25f.web.app) saat panel **Kamera live** menerima umpan CCTV kandang dengan inferensi YOLO26n dan ID pelacakan secara langsung (3 Desember 2026, sekitar 18:02 WIB). Pada klip 16 detik ini tampak kotak deteksi dan skor confidence untuk kelas `cow_standing` dan `cow_lying` di dalam kandang.
+Rekaman berikut menampilkan halaman **Aktivitas Sapi** pada dashboard [costmosys.web.app](https://costmosys.web.app) saat panel **Kamera live** menerima umpan CCTV kandang dengan inferensi YOLO26n dan ID pelacakan secara langsung (3 Desember 2026, sekitar 18:02 WIB). Pada klip 16 detik ini tampak kotak deteksi dan skor confidence untuk kelas `cow_standing` dan `cow_lying` di dalam kandang.
 
 [![Demo deteksi YOLO26n pada panel Kamera live COSTMOSYS](docs/media/demo-ml-preview.gif)](docs/media/demo-ml.mp4)
 

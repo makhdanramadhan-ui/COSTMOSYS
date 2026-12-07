@@ -1,5 +1,17 @@
 {
   "projects": {
     "default": "smartcow-de25f"
+  },
+  "targets": {
+    "smartcow-de25f": {
+      "hosting": {
+        "dashboard": [
+          "costmosys"
+        ],
+        "redirect": [
+          "smartcow-de25f"
+        ]
+      }
+    }
   }
 }

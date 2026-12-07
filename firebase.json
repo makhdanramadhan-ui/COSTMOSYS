@@ -2,45 +2,67 @@
   "database": {
     "rules": "database.rules.json"
   },
-  "hosting": {
-    "public": "public",
-    "predeploy": ["node scripts/prepare-hosting.cjs"],
-    "ignore": [
-      "firebase.json",
-      "**/.*",
-      "**/node_modules/**",
-      "firmware/**",
-      "docs/**",
-      "test/**",
-      ".scratch/**",
-      "esp32/**",
-      "js/firebase-config.js",
-      "**/secrets.h"
-    ],
-    "headers": [
-      {
-        "source": "/",
-        "headers": [
-          { "key": "Cache-Control", "value": "no-cache, max-age=0, must-revalidate" },
-          { "key": "X-Content-Type-Options", "value": "nosniff" },
-          { "key": "Content-Security-Policy", "value": "default-src 'none'; script-src 'self' 'unsafe-inline' https://www.gstatic.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://desktop-stbes5q.tail0c62af.ts.net; connect-src 'self' https://desktop-stbes5q.tail0c62af.ts.net https://www.gstatic.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://smartcow-de25f-default-rtdb.asia-southeast1.firebasedatabase.app https://*.asia-southeast1.firebasedatabase.app wss://*.asia-southeast1.firebasedatabase.app; frame-src 'self' https://smartcow-de25f-default-rtdb.asia-southeast1.firebasedatabase.app https://*.asia-southeast1.firebasedatabase.app; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" }
-        ]
-      },
-      {
-        "source": "**/*.@(css|js)",
-        "headers": [
-          { "key": "Cache-Control", "value": "max-age=3600" },
-          { "key": "X-Content-Type-Options", "value": "nosniff" }
-        ]
-      },
-      {
-        "source": "**/*.html",
-        "headers": [
-          { "key": "Cache-Control", "value": "no-cache, max-age=0, must-revalidate" },
-          { "key": "X-Content-Type-Options", "value": "nosniff" },
-          { "key": "Content-Security-Policy", "value": "default-src 'none'; script-src 'self' 'unsafe-inline' https://www.gstatic.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://desktop-stbes5q.tail0c62af.ts.net; connect-src 'self' https://desktop-stbes5q.tail0c62af.ts.net https://www.gstatic.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://smartcow-de25f-default-rtdb.asia-southeast1.firebasedatabase.app https://*.asia-southeast1.firebasedatabase.app wss://*.asia-southeast1.firebasedatabase.app; frame-src 'self' https://smartcow-de25f-default-rtdb.asia-southeast1.firebasedatabase.app https://*.asia-southeast1.firebasedatabase.app; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" }
-        ]
-      }
-    ]
-  }
+  "hosting": [
+    {
+      "target": "dashboard",
+      "public": "public",
+      "predeploy": ["node scripts/prepare-hosting.cjs"],
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**",
+        "firmware/**",
+        "docs/**",
+        "test/**",
+        ".scratch/**",
+        "esp32/**",
+        "js/firebase-config.js",
+        "**/secrets.h"
+      ],
+      "headers": [
+        {
+          "source": "/",
+          "headers": [
+            { "key": "Cache-Control", "value": "no-cache, max-age=0, must-revalidate" },
+            { "key": "X-Content-Type-Options", "value": "nosniff" },
+            { "key": "Content-Security-Policy", "value": "default-src 'none'; script-src 'self' 'unsafe-inline' https://www.gstatic.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://desktop-stbes5q.tail0c62af.ts.net; connect-src 'self' https://desktop-stbes5q.tail0c62af.ts.net https://www.gstatic.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://smartcow-de25f-default-rtdb.asia-southeast1.firebasedatabase.app https://*.asia-southeast1.firebasedatabase.app wss://*.asia-southeast1.firebasedatabase.app; frame-src 'self' https://smartcow-de25f-default-rtdb.asia-southeast1.firebasedatabase.app https://*.asia-southeast1.firebasedatabase.app; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" }
+          ]
+        },
+        {
+          "source": "**/*.@(css|js)",
+          "headers": [
+            { "key": "Cache-Control", "value": "max-age=3600" },
+            { "key": "X-Content-Type-Options", "value": "nosniff" }
+          ]
+        },
+        {
+          "source": "**/*.html",
+          "headers": [
+            { "key": "Cache-Control", "value": "no-cache, max-age=0, must-revalidate" },
+            { "key": "X-Content-Type-Options", "value": "nosniff" },
+            { "key": "Content-Security-Policy", "value": "default-src 'none'; script-src 'self' 'unsafe-inline' https://www.gstatic.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://desktop-stbes5q.tail0c62af.ts.net; connect-src 'self' https://desktop-stbes5q.tail0c62af.ts.net https://www.gstatic.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://smartcow-de25f-default-rtdb.asia-southeast1.firebasedatabase.app https://*.asia-southeast1.firebasedatabase.app wss://*.asia-southeast1.firebasedatabase.app; frame-src 'self' https://smartcow-de25f-default-rtdb.asia-southeast1.firebasedatabase.app https://*.asia-southeast1.firebasedatabase.app; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" }
+          ]
+        }
+      ]
+    },
+    {
+      "target": "redirect",
+      "public": "hosting-redirect",
+      "ignore": [
+        "**/.*"
+      ],
+      "redirects": [
+        {
+          "source": "/",
+          "destination": "https://costmosys.web.app/",
+          "type": 301
+        },
+        {
+          "source": "/:path*",
+          "destination": "https://costmosys.web.app/:path*",
+          "type": 301
+        }
+      ]
+    }
+  ]
 }

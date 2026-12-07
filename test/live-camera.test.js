@@ -318,7 +318,8 @@ test('controller distinguishes starting, disconnected, and 200 status viewers >=
 
 test('firebase.json CSP allows exact tailnet origin in img-src and connect-src and nothing broader', () => {
   const fb = JSON.parse(fs.readFileSync(path.join(root, 'firebase.json'), 'utf8'));
-  const htmlHeaders = fb.hosting.headers.filter(h => h.source === '/' || h.source === '**/*.html');
+  const hosting = Array.isArray(fb.hosting) ? fb.hosting.find(h => h.target === 'dashboard' || h.public === 'public') : fb.hosting;
+  const htmlHeaders = hosting.headers.filter(h => h.source === '/' || h.source === '**/*.html');
   assert.equal(htmlHeaders.length, 2);
   for (const entry of htmlHeaders) {
     const csp = entry.headers.find(h => h.key === 'Content-Security-Policy')?.value;
