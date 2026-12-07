@@ -23,7 +23,7 @@
 #define WIFI_SSID "GANTI_WIFI_SSID"
 #define WIFI_PASSWORD "GANTI_WIFI_PASSWORD"
 #define AP_SSID "COSTMOSYS-ESP-Kanan"
-#define AP_PASSWORD "costmosys123"
+#define AP_PASSWORD "GANTI_AP_PASSWORD"
 #define DATABASE_URL "https://smartcow-de25f-default-rtdb.asia-southeast1.firebasedatabase.app"
 #define DATABASE_SECRET "GANTI_DATABASE_SECRET"
 #define DEVICE_ID "cow-sprinkler-01"
@@ -1050,16 +1050,24 @@ void setupPortalRoutes() {
   webServer.onNotFound(handleRedirect);
 }
 
+void ensureApChannel() {
+  esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE);
+  if (apActive && WiFi.channel() != ESPNOW_CHANNEL) {
+    WiFi.softAP(AP_SSID, AP_PASSWORD, ESPNOW_CHANNEL);
+  }
+}
+
 void startAp() {
   if (apActive) return;
+  uint8_t apChannel = (WiFi.status() == WL_CONNECTED) ? uint8_t(WiFi.channel()) : ESPNOW_CHANNEL;
   if (WiFi.status() != WL_CONNECTED) {
     esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE);
   }
-  WiFi.softAP(AP_SSID, AP_PASSWORD);
+  WiFi.softAP(AP_SSID, AP_PASSWORD, apChannel);
   dnsServer.start(DNS_PORT, "*", WiFi.softAPIP());
   webServer.begin();
   apActive = true;
-  Serial.printf("AP aktif: %s (%s)\n", AP_SSID, WiFi.softAPIP().toString().c_str());
+  Serial.printf("AP aktif: %s (%s) kanal %u\n", AP_SSID, WiFi.softAPIP().toString().c_str(), apChannel);
 }
 
 void stopAp() {
@@ -1117,7 +1125,7 @@ void wifiTask(void *) {
           connecting = true;
           connectStart = now;
         } else {
-          esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE);
+          ensureApChannel();
         }
       }
       vTaskDelay(pdMS_TO_TICKS(10));
@@ -1148,7 +1156,7 @@ void wifiTask(void *) {
       if (wasConnected) {
         Serial.println("Wi-Fi putus; kontrol lokal tetap jalan.");
         WiFi.disconnect(false, false);
-        esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE);
+        ensureApChannel();
         wasConnected = false;
         connecting = false;
         lastRetry = now;
@@ -1167,18 +1175,23 @@ void wifiTask(void *) {
             bootSequenceDone = true;
             connecting = false;
             lastRetry = now;
-            esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE);
+            ensureApChannel();
             startAp();
           }
         }
-      } else if (WiFi.softAPgetStationNum() == 0 && wifiStore.count > 0 &&
-                 uint32_t(now - lastRetry) >= WIFI_RETRY_MS) {
-        lastRetry = now;
-        connectIdx = (connectIdx + 1) % wifiStore.count;
-        Serial.println("Mencoba Wi-Fi lagi, tanpa restart ESP.");
-        WiFi.begin(wifiStore.list[connectIdx].ssid, wifiStore.list[connectIdx].pass);
-        connecting = true;
-        connectStart = now;
+      } else {
+        if (apActive && WiFi.channel() != ESPNOW_CHANNEL) {
+          ensureApChannel();
+        }
+        if (WiFi.softAPgetStationNum() == 0 && wifiStore.count > 0 &&
+            uint32_t(now - lastRetry) >= WIFI_RETRY_MS) {
+          lastRetry = now;
+          connectIdx = (connectIdx + 1) % wifiStore.count;
+          Serial.println("Mencoba Wi-Fi lagi, tanpa restart ESP.");
+          WiFi.begin(wifiStore.list[connectIdx].ssid, wifiStore.list[connectIdx].pass);
+          connecting = true;
+          connectStart = now;
+        }
       }
     }
     vTaskDelay(pdMS_TO_TICKS(10));
