@@ -1100,11 +1100,11 @@ void wifiTask(void *) {
     connectStart = millis();
   }
   for (;;) {
-    uint32_t now = millis();
     if (apActive) {
       dnsServer.processNextRequest();
       webServer.handleClient();
     }
+    uint32_t now = millis();
     if (portalConnecting) {
       if (WiFi.status() == WL_CONNECTED) {
         promoteWifiCred(pendingSsid, pendingPass);
