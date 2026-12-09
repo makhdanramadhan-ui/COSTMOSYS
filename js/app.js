@@ -9,6 +9,7 @@ let lastUpdate = null;
 let sprinklerOn = false;
 let herdDays = null, herdResolved = false, herdFailed = false, herdView = SCSHerd.view(null), selectedHerdDay = null, telemetryResolved = false, latestLiveCamStatus = null, selectedStallId = null;
 let history = [];
+let chartLogs = [], chartHours = 1, chartFloor = 0;
 let logs = [];
 let events = [];
 try { const saved = JSON.parse(localStorage.getItem('scs_events') || '[]'); if (Array.isArray(saved)) events = saved.slice(0,50); } catch {}
@@ -788,7 +789,8 @@ function drawChart(){
   c.width = W * dpr; c.height = H * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0,0,W,H);
-  const data = history.filter((d) => Date.now() - d.t < 3600000).slice(-1800);
+  const end = Date.now(), start = Math.max(end - chartHours * 3600000, chartFloor);
+  const data = chartLogs.concat(history).filter(d => d.t >= start && d.t <= end).sort((a, b) => a.t - b.t);
   const sparse = data.length < 2;
   $('chartEmpty').hidden = !sparse;
   ctx.font = '400 12px Manrope,"Segoe UI",sans-serif';
@@ -810,9 +812,9 @@ function drawChart(){
     if (mx < mn){ mn=thi ? 60 : 20; mx=thi ? 100 : 40; }
     mn-=0.3; mx+=0.3;
   }
-  const L = 44;
-  const X = i => L + (data[i].t-data[0].t)/Math.max(1,data[data.length-1].t-data[0].t)*(W-L-12);
-  const Y = v => 12 + (1-(v-mn)/(mx-mn))*(H-36);
+  const L = 44, R = W - 12, B = H - 34;
+  const X = t => L + (t - start) / Math.max(1, end - start) * (R - L);
+  const Y = v => 12 + (1-(v-mn)/(mx-mn))*(B-12);
   ctx.strokeStyle=T.grid; ctx.fillStyle=T.txt; ctx.lineWidth=1;
   for(let k=0;k<=4;k++){ const v=mn+(mx-mn)*k/4, y=Y(v);
     ctx.beginPath(); ctx.moveTo(L,y); ctx.lineTo(W-8,y); ctx.stroke();
@@ -826,20 +828,61 @@ function drawChart(){
   const draw = (color, get) => {
     ctx.strokeStyle=color; ctx.lineWidth = 2.5; ctx.lineJoin='round'; ctx.beginPath();
     let drawing = false, previous = null;
-    data.forEach((d,i)=>{
+    data.forEach(d=>{
       const value = get(d);
       if (!SCSTelemetry.finite(value)){ drawing = false; return; }
-      if (previous !== null && d.t - previous > 15000) drawing = false;
-      const y = Y(value); drawing ? ctx.lineTo(X(i),y) : ctx.moveTo(X(i),y);
+      if (previous !== null && d.t - previous > 75000) drawing = false;
+      const y = Y(value); drawing ? ctx.lineTo(X(d.t),y) : ctx.moveTo(X(d.t),y);
       drawing = true; previous = d.t;
     });
     ctx.stroke();
   };
   draw(thi ? T.thi : T.avg, seriesValue);
+  drawTimeAxis(ctx, T, start, end, L, R, B);
+}
+function drawTimeAxis(ctx, T, start, end, L, R, B){
+  const wib = 7 * 3600000;
+  const step = [5, 10, 15, 30, 60, 120, 180, 240, 360].find(m => (end - start) / 60000 / m <= Math.max(2, Math.floor((R - L) / 50))) * 60000 || 21600000;
+  ctx.save();
+  ctx.strokeStyle = T.grid; ctx.fillStyle = T.txt; ctx.lineWidth = 1; ctx.textAlign = 'center';
+  for (let tick = Math.ceil((start + wib) / step) * step - wib; tick <= end; tick += step){
+    const x = L + (tick - start) / Math.max(1, end - start) * (R - L);
+    ctx.beginPath(); ctx.moveTo(x, B); ctx.lineTo(x, B + 4); ctx.stroke();
+    if (x - L < 18 || R - x < 18) continue;
+    const t = new Date(tick + wib);
+    ctx.fillText(`${String(t.getUTCHours()).padStart(2, '0')}:${String(t.getUTCMinutes()).padStart(2, '0')}`, x, B + 20);
+  }
+  ctx.textAlign = 'left'; ctx.font = '600 11px Manrope,"Segoe UI",sans-serif';
+  ctx.fillText('WIB', 4, B + 20);
+  ctx.restore();
 }
 window.addEventListener('resize', drawChart);
+function syncChartRange(){
+  $('chartRangeTag').textContent = `${chartHours} JAM`;
+  $('chartHint').textContent = `${chartHours} jam terakhir, waktu WIB. Celah pada garis berarti data tidak tersedia.`;
+  $('chart').setAttribute('aria-label', `Grafik tren sensor ${chartHours} jam terakhir, waktu WIB. Nilai terbaru tersedia di kartu sensor.`);
+  $('btnChartHoursUp').disabled = chartHours >= 24;
+  $('btnChartHoursDown').disabled = chartHours <= 1;
+}
+function setChartHours(h){
+  chartHours = Math.min(24, Math.max(1, Math.round(h)));
+  $('chartHours').value = chartHours;
+  syncChartRange(); drawChart();
+}
+$('chartHours').addEventListener('input', () => {
+  const h = Number($('chartHours').value);
+  if (!Number.isInteger(h) || h < 1 || h > 24) return;
+  chartHours = h; syncChartRange(); drawChart();
+});
+$('chartHours').addEventListener('change', () => {
+  const h = Number($('chartHours').value);
+  setChartHours($('chartHours').value !== '' && Number.isFinite(h) ? h : chartHours);
+});
+$('btnChartHoursUp').onclick = () => setChartHours(chartHours + 1);
+$('btnChartHoursDown').onclick = () => setChartHours(chartHours - 1);
+syncChartRange();
 $('chartMetric').onchange = () => { renderLegend(); drawChart(); };
-$('btnClearChart').onclick = ()=>{ history=[]; localStorage.removeItem('scs_hist'); drawChart(); };
+$('btnClearChart').onclick = ()=>{ history=[]; chartFloor = Date.now(); localStorage.removeItem('scs_hist'); drawChart(); };
 
 function addLogRow(avg){
   if (!sensorView.online) return;
@@ -1455,7 +1498,7 @@ function fbConnect(){
       accessRevision++;
       accessState=SCSAccess.normalize(record);window.smartcowAccess=accessState;
       closePicker();closeConfirm(false);
-      controlLoaded=false;settingsDirty=false;telemetry=null;lastUpdate=null;history=[];logs=[];events=[];
+      controlLoaded=false;settingsDirty=false;telemetry=null;lastUpdate=null;history=[];chartLogs=[];logs=[];events=[];
       $('settingsStatus').textContent='';
       sprinklerOn=false;
       localStorage.removeItem('scs_logs');localStorage.removeItem('scs_events');localStorage.removeItem('scs_hist');
@@ -1471,7 +1514,7 @@ function fbConnect(){
       setAuthView(ok, email);
       if(!ok){accessState=null;window.smartcowAccess=null;window.SCSAdmin?.sync();}
       applyAccessView();
-      if (!ok){ controlLoaded=false; settingsDirty=false; telemetry=null; telemetryResolved=false; herdResolved=false; herdFailed=false; herdDays=null; transportConnected=false; lastUpdate=null; history=[]; logs=[]; events=[]; sprinklerOn=false; renderLogs(); renderEvents(); renderHerd(); drawChart(); }
+      if (!ok){ controlLoaded=false; settingsDirty=false; telemetry=null; telemetryResolved=false; herdResolved=false; herdFailed=false; herdDays=null; transportConnected=false; lastUpdate=null; history=[]; chartLogs=[]; logs=[]; events=[]; sprinklerOn=false; renderLogs(); renderEvents(); renderHerd(); drawChart(); }
       setFbStatus(ok ? '' : 'Masuk dengan akun Firebase yang sudah ada.', 'login'); syncButtons(); refreshTelemetry();
     },
     onControl: (ctl)=>{
@@ -1492,7 +1535,7 @@ function fbConnect(){
         renderSprinkler();
       }
     },
-    onSeedLogs: (rows)=>{ if (!fbConnected || !hasAccess('monitor')) return; logs = SCS.pruneLogs(rows, 120); localStorage.setItem('scs_logs', JSON.stringify(logs)); renderLogs(); if (selectedPage === 'herd') renderCowStalls(herdState(), selectedHerdDay); },
+    onSeedLogs: (rows)=>{ if (!fbConnected || !hasAccess('monitor')) return; chartLogs = rows.slice().reverse(); logs = SCS.pruneLogs(rows, 120); localStorage.setItem('scs_logs', JSON.stringify(logs)); renderLogs(); drawChart(); if (selectedPage === 'herd') renderCowStalls(herdState(), selectedHerdDay); },
     onEvents: (rows)=>{ if (!fbConnected || !hasAccess('monitor')) return; events=rows; renderEvents(); },
     onHerd: (days)=>{
       if (!fbConnected || !hasAccess('monitor')) return;
@@ -1761,7 +1804,7 @@ $('btnLiveCamToggle').addEventListener('click', () => liveCamController.setPause
 $('btnLiveCamRetry').addEventListener('click', () => liveCamController.retry());
 document.addEventListener('visibilitychange', () => liveCamController.sync());
 window.addEventListener('pagehide', () => liveCamController.destroy());
-history=[]; logs=[]; events=[];
+history=[]; chartLogs=[]; logs=[]; events=[];
 renderLegend(); buildLogHead(); syncButtons(); renderSensors(); renderLogs(); renderEvents(); drawChart(); renderSprinkler(); renderHerd(); renderConditions();
 try { showPage(localStorage.getItem('scs_page') || 'dash'); } catch { showPage('dash'); }
 document.title='Memuat — COSTMOSYS';

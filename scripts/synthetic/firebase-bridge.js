@@ -221,7 +221,7 @@
     callbacks.onEvents?.(eventRows());
     emitHerd(sessionId);
     const rows = [];
-    for (let i = 0; i < 40; i++) { const raw = sample(nowMs() - (i + 1) * 30000); if (raw) rows.push(SCSTelemetry.logRow(raw)); }
+    for (let i = 0; i < 2880; i++) { const raw = sample(nowMs() - (i + 1) * 30000); if (raw) rows.push(SCSTelemetry.logRow(raw)); }
     if (scenario === 'stall-mix') {
       const prevRaw = sample(nowMs() - 86400e3);
       if (prevRaw) rows.push(SCSTelemetry.logRow(prevRaw));

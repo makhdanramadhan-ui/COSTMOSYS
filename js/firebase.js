@@ -24,7 +24,7 @@ function listen(session){
   },()=>{if(active()&&can('monitor'))callbacks.onHerd?.(null);}));
   for(const [path,count,callback,convert] of [
     ['/events',50,'onEvents',raw=>({t:raw.ts,msg:String(raw.reason||raw.type||'Aktivitas sprinkler')})],
-    ['/telemetry/log',120,'onSeedLogs',raw=>SCSTelemetry.logRow(raw)]]){
+    ['/telemetry/log',2880,'onSeedLogs',raw=>SCSTelemetry.logRow(raw)]]){
     unsubs.push(onValue(query(ref(db,base()+path),orderByChild('ts'),limitToLast(count)),snap=>{
       if(!active()||!can('monitor'))return;
       const rows=[];snap.forEach(child=>{const raw=child.val();if(raw&&typeof raw.ts==='number')rows.push(convert(raw));});

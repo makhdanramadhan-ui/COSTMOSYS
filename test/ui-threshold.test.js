@@ -27,7 +27,7 @@ function setup(basis = 'temperature') {
   const labels = [], dashes = [], seriesMoves = [];
   const canvas = $('chart');
   canvas.clientWidth = 600;
-  canvas.getContext = () => ({ setTransform() {}, clearRect() {}, beginPath() {},
+  canvas.getContext = () => ({ setTransform() {}, clearRect() {}, beginPath() {}, save() {}, restore() {},
     moveTo(x, y) { if (this.lineWidth === 2.5) seriesMoves.push({ x, y }); },
     lineTo(x, y) { if (this.lineWidth === 2.5) seriesMoves.push({ x, y }); },
     stroke() {},
@@ -41,6 +41,7 @@ function setup(basis = 'temperature') {
     getComputedStyle: () => ({ getPropertyValue: value => value }),
     chartTheme: () => ({ grid: 'grid', txt: 'txt', empty: 'empty', threshold: 'threshold', thi: 'thi', avg: 'avg' }),
     fmtValue: value => T.finite(value) ? value.toFixed(1) : '—',
+    chartLogs: [], chartHours: 1, chartFloor: 0,
     history: [0, 1].map(i => ({ t: Date.now() - 1000 + i * 500, s: view.s, h: view.h, thi: view.thi, avg: view.avg, humidityAvg: view.humidityAvg })) });
   vm.runInContext(source, context);
   return { $, wrappers, context, labels, dashes, seriesMoves,
@@ -173,4 +174,23 @@ test('chart draws a single average series per metric and falls back to valid sen
     ui.draw();
     assert.equal(ui.seriesMoves.length, 2);
   }
+});
+
+test('chart window follows the chosen hours, merges device log rows and labels the time axis in WIB', () => {
+  const ui = setup();
+  const now = Date.now();
+  const row = t => ({ t, s: ui.context.temps, h: ui.context.humidities, avg: 30, humidityAvg: 65, thi: 80 });
+  ui.context.chartLogs = [row(now - 3 * 3600000), row(now - 3 * 3600000 + 30000), row(now - 1800000)];
+  ui.draw();
+  assert.equal(ui.seriesMoves.length, 3);
+  ui.context.chartHours = 4;
+  ui.draw();
+  assert.equal(ui.seriesMoves.length, 5);
+  assert.ok(ui.labels.includes('WIB'));
+  const wib = new Date(now - 3600000 + 7 * 3600000);
+  const hourLabel = `${String(wib.getUTCHours()).padStart(2, '0')}:00`;
+  assert.ok(ui.labels.includes(hourLabel), `${hourLabel} in ${ui.labels.join(',')}`);
+  ui.context.chartFloor = now - 60000;
+  ui.draw();
+  assert.equal(ui.seriesMoves.length, 2);
 });

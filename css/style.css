@@ -474,7 +474,15 @@ h1, h2, h3, h4 { text-wrap: balance; }
 .card-head, .panel-head { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
 .card-head h2, .panel-head h2 { font-size: 20px; }
 .card-head .hint, .panel-head .hint { font-size: 14px; }
-.chart-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.chart-toolbar { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+.chart-range { min-height: 44px; margin: 0; padding: 0 4px; gap: 2px; font-size: 14px; font-weight: 600; cursor: text; }
+.chart-range input { width: 5ch; min-height: 42px; padding: 0; border: 0; background: transparent; color: var(--txt); font-weight: 700; text-align: center; outline: none; appearance: textfield; -moz-appearance: textfield; }
+.chart-range input::-webkit-inner-spin-button, .chart-range input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.chart-range-steps { display: grid; grid-template-rows: 1fr 1fr; margin-left: 6px; padding-left: 4px; border-left: 1px solid var(--line); align-self: stretch; }
+.chart-range-steps button { display: grid; place-items: center; width: 32px; min-height: 21px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
+.chart-range-steps button:hover:not(:disabled) { color: var(--blue); background: color-mix(in srgb, var(--blue) 10%, transparent); }
+.chart-range-steps button:disabled { opacity: .35; cursor: default; }
+.chart-range-steps .icon { width: 16px; height: 16px; stroke-width: 2.2; }
 select { background: var(--field); border: 1px solid var(--muted); border-radius: 8px; color: var(--txt); min-height: 44px; padding: 10px 12px; max-width: 100%; font-size: 14px; }
 input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color: var(--blue-solid); }
 .legend { display: flex; align-items: center; gap: 0 12px; flex-wrap: wrap; font-size: 13px; color: var(--txt); min-height: 15px; margin-bottom: 12px; }
@@ -486,8 +494,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .chart-empty { position: absolute; inset: 0; display: grid; place-content: center; gap: 4px; padding: 16px; text-align: center; pointer-events: none; }
 .chart-empty b { font-size: 16px; font-weight: 650; color: var(--txt); }
 .chart-empty span { font-size: 14px; color: var(--muted); text-wrap: balance; }
-.chart-bottom { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 14px; }
-.chart-bottom .hint { font-size: 13px; }
+.chart-bottom { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 14px; }
 .chart-explainer { display: flex; align-items: flex-start; gap: 12px; border-top: 1px solid var(--line); padding-top: 16px; margin-top: 18px; color: var(--muted); }
 .threshold-key { flex: none; width: 22px; margin-top: 11px; border-top: 2px dashed var(--threshold-line); }
 .chart-explainer p { font-size: 13px; line-height: 1.7; margin: 0; max-width: 80ch; }
