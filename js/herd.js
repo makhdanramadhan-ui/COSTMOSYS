@@ -993,7 +993,7 @@
       } else if (posture === 'unobserved') {
         category = 'Kurang Terlihat';
       } else if (entry.sensorMapped === false) {
-        category = 'Tanpa pemetaan sensor';
+        category = 'Sensor lokal belum ditautkan';
       } else if (sensorStatus === 'waiting') {
         category = 'Menunggu sensor';
       } else if (sensorStatus === 'no_sensor_data') {
@@ -1014,6 +1014,7 @@
         stallLabel,
         displayName,
         posture,
+        sensorMapped: entry.sensorMapped !== false,
         score,
         category,
         tone,

@@ -510,7 +510,9 @@ function renderCowStallDetail(cow, summary) {
   }
   const mapNote = document.createElement('p');
   mapNote.className = 'cow-stall-detail-note';
-  mapNote.textContent = 'Pemetaan sensor mengikuti posisi kanan-ke-kiri kamera (ESP kiri di sisi kanan kamera, ESP kanan di sisi kiri kamera). Ini indikator risiko stres panas, bukan diagnosis kesehatan.';
+  mapNote.textContent = cow.sensorMapped
+    ? 'Iklim lokal memakai pembacaan sensor terdekat dengan petak. Skor adalah indikator risiko stres panas, bukan diagnosis kesehatan.'
+    : 'Petak ini belum dihubungkan dengan sensor suhu dan kelembapan. Kamera tetap bisa membaca postur, tapi skor stres belum dihitung tanpa data iklim lokal.';
   detail.append(mapNote);
 }
 
@@ -579,7 +581,6 @@ function renderCowStalls(state, dayKey){
     setStallBadges([[`${summary.cows.length} SAPI`, 'normal']]);
   }
   empty.hidden = true;
-  const postureLabel = p => p === 'standing' ? 'Berdiri' : p === 'lying' ? 'Berbaring' : p === 'stale' ? 'Data lama' : p === 'no_feed' ? 'Belum Ada Umpan' : 'Kurang Terlihat';
   let selectedCow = null;
   for (const cow of summary.cows) {
     const card = document.createElement('button');
@@ -587,12 +588,17 @@ function renderCowStalls(state, dayKey){
     card.className = 'cow-stall-card';
     card.dataset.stallId = cow.id;
     card.dataset.tone = cow.tone;
+    const seen = cow.posture === 'standing' || cow.posture === 'lying';
+    const visibilityText = seen
+      ? (cow.posture === 'standing' ? 'Terlihat · Berdiri' : 'Terlihat · Berbaring')
+      : (cow.posture === 'unobserved' ? cow.category : '');
+    if (visibilityText) card.dataset.visibility = seen ? 'seen' : 'unseen';
     const isSelected = selectedStallId === cow.id;
     card.setAttribute('aria-pressed', String(isSelected));
     card.setAttribute('aria-controls', 'cowStallDetail');
     if (cow.flagged) card.dataset.flagged = 'true';
     const cowLabel = cow.displayName === cow.stallLabel ? cow.stallLabel : `${cow.displayName} (${cow.stallLabel})`;
-    card.setAttribute('aria-label', `${cowLabel}, ${cow.score !== null ? cow.score + '%, ' : ''}${cow.category}, ${postureLabel(cow.posture)}${cow.flagged ? ', berbaring rendah' : ''}`);
+    card.setAttribute('aria-label', [cowLabel, visibilityText, cow.score !== null ? `${cow.score}%` : '', cow.category === visibilityText ? '' : cow.category, cow.flagged ? 'berbaring rendah' : ''].filter(Boolean).join(', '));
     if (isSelected) selectedCow = cow;
 
     const name = document.createElement('span');
@@ -615,18 +621,25 @@ function renderCowStalls(state, dayKey){
     svg.append(use);
     box.append(svg);
 
-    const score = document.createElement('span');
-    score.className = 'cow-stall-score';
-    score.textContent = cow.score !== null ? `${cow.score}%` : '—';
-    const cat = document.createElement('span');
-    cat.className = 'cow-stall-cat';
-    cat.textContent = cow.category;
-    card.append(box, score, cat);
-    if (cow.posture === 'standing' || cow.posture === 'lying') {
+    card.append(box);
+    if (visibilityText) {
       const pos = document.createElement('span');
       pos.className = 'cow-stall-posture';
-      pos.textContent = postureLabel(cow.posture);
+      pos.textContent = visibilityText;
       card.append(pos);
+    }
+    if (cow.category !== visibilityText) {
+      if (cow.score !== null) {
+        const score = document.createElement('span');
+        score.className = 'cow-stall-score';
+        score.textContent = `${cow.score}%`;
+        card.append(score);
+      }
+      const cat = document.createElement('span');
+      cat.className = 'cow-stall-cat';
+      cat.textContent = cow.category;
+      card.append(cat);
+      if (cow.score !== null) cat.dataset.scored = '';
     }
     card.addEventListener('click', () => {
       selectedStallId = selectedStallId === cow.id ? null : cow.id;

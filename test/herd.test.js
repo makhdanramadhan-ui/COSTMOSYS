@@ -912,6 +912,7 @@ test('computeCowStalls mirrors sensor mapping right-to-left and reports waiting 
   assert.equal(named.cows[1].stallLabel, 'Sapi 13');
   assert.notEqual(named.cows[1].score, null);
   assert.equal(named.cows[2].posture, 'lying');
-  assert.equal(named.cows[2].category, 'Tanpa pemetaan sensor');
+  assert.equal(named.cows[2].category, 'Sensor lokal belum ditautkan');
+  assert.equal(named.cows[2].sensorMapped, false);
   assert.equal(named.cows[2].score, null);
 });

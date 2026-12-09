@@ -10,7 +10,7 @@
   <script>
   try { document.documentElement.dataset.theme = localStorage.getItem('scs_theme') === 'dark' ? 'dark' : 'light'; } catch {}
   </script>
-  <link rel="stylesheet" href="css/style.css?v=72" />
+  <link rel="stylesheet" href="css/style.css?v=73" />
 </head>
 <body>
 <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -269,7 +269,7 @@
         <div class="cow-stall-head">
           <div>
             <h2 id="cowStallTitle">Per sapi</h2>
-            <p id="cowStallSource" class="metric-source">Skor indikasi stres per petak (70% iklim lokal + 30% postur) · klik petak untuk rincian</p>
+            <p id="cowStallSource" class="metric-source">Warna petak menunjukkan apakah sapi terlihat kamera. Skor stres dinilai terpisah: 70% iklim lokal dan 30% postur.</p>
           </div>
           <div id="cowStallBadges" class="cow-stall-badges">
             <span id="cowStallPill" class="status-pill neutral">BELUM ADA DATA</span>
@@ -386,7 +386,7 @@
 <script src="js/access.js?v=44"></script>
 <script src="js/control.js?v=43"></script>
 <script src="js/telemetry.js?v=45"></script>
-<script src="js/herd.js?v=11"></script>
+<script src="js/herd.js?v=12"></script>
 <script src="js/config.js?v=48"></script>
 <script src="js/live-camera.js?v=3"></script>
 <script src="js/firebase-public.js?v=42"></script>
@@ -404,7 +404,7 @@ window.addEventListener('error', function (e) {
 }, true);
 </script>
 <script type="module" src="js/firebase.js?v=48"></script>
-<script src="js/app.js?v=70"></script>
+<script src="js/app.js?v=71"></script>
 <script src="js/admin.js?v=47"></script>
 </body>
 </html>

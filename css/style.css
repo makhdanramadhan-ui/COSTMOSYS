@@ -1074,21 +1074,23 @@ button.btn, a.btn { transition: color 260ms ease, background-color 260ms ease, b
   .cow-stall-card:hover { transform: translateY(-2px); box-shadow: var(--neu-out); }
 }
 .cow-stall-card:focus-visible { outline: 3px solid var(--cyan); outline-offset: 2px; }
+.cow-stall-card[data-visibility="seen"] { border-color: var(--stall-normal-border); background: var(--stall-normal-bg); --stall-rail: var(--stall-normal-border); --visibility-txt: var(--stall-normal-txt); }
+.cow-stall-card[data-visibility="unseen"] { border-color: var(--stall-bahaya-border); background: var(--stall-bahaya-bg); --stall-rail: var(--stall-bahaya-border); --visibility-txt: var(--stall-bahaya-txt); }
 .cow-stall-card[aria-pressed="true"] { border-color: var(--blue); box-shadow: var(--neu-in-sm), 0 0 0 3px color-mix(in srgb, var(--blue) 26%, transparent); transform: none; }
-.cow-stall-card[data-tone="normal"] { border-color: var(--stall-normal-border); background: var(--stall-normal-bg); --stall-accent: var(--stall-normal-txt); --stall-rail: var(--stall-normal-border); }
-.cow-stall-card[data-tone="ringan"] { border-color: var(--stall-ringan-border); background: var(--stall-ringan-bg); --stall-accent: var(--stall-ringan-txt); --stall-rail: var(--stall-ringan-border); }
-.cow-stall-card[data-tone="waspada"] { border-color: var(--stall-waspada-border); background: var(--stall-waspada-bg); --stall-accent: var(--stall-waspada-txt); --stall-rail: var(--stall-waspada-border); }
-.cow-stall-card[data-tone="bahaya"] { border-color: var(--stall-bahaya-border); background: var(--stall-bahaya-bg); --stall-accent: var(--stall-bahaya-txt); --stall-rail: var(--stall-bahaya-border); }
-.cow-stall-card[data-tone="neutral"] { --stall-accent: var(--stall-neutral-txt); --stall-rail: var(--stall-neutral-border); }
+.cow-stall-card[data-tone="normal"] { --stall-accent: var(--stall-normal-txt); --stall-risk-bg: var(--stall-normal-bg); }
+.cow-stall-card[data-tone="ringan"] { --stall-accent: var(--stall-ringan-txt); --stall-risk-bg: var(--stall-ringan-bg); }
+.cow-stall-card[data-tone="waspada"] { --stall-accent: var(--stall-waspada-txt); --stall-risk-bg: var(--stall-waspada-bg); }
+.cow-stall-card[data-tone="bahaya"] { --stall-accent: var(--stall-bahaya-txt); --stall-risk-bg: var(--stall-bahaya-bg); }
 .cow-stall-card[data-flagged="true"]::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--stall-waspada-border); box-shadow: 0 0 0 2px var(--card); }
 .cow-stall-name { font-weight: 700; font-size: 13.5px; line-height: 1.2; color: var(--txt); max-width: 100%; overflow-wrap: break-word; }
 .cow-stall-sub { font-size: 10.5px; line-height: 1.2; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: -3px; max-width: 100%; overflow-wrap: break-word; }
 .cow-stall-box { width: 52px; height: 74px; border: 1.5px solid color-mix(in srgb, var(--stall-rail, var(--line)) 65%, transparent); border-top-width: 3px; border-radius: 10px 10px 6px 6px; background: color-mix(in srgb, var(--card) 58%, transparent); display: grid; place-items: center; flex: none; }
 .cow-stall-svg { width: 42px; height: 64px; display: block; }
-.cow-stall-card[data-tone="neutral"] .cow-stall-svg { opacity: .68; }
+.cow-stall-card:not([data-visibility="seen"]) .cow-stall-svg { opacity: .68; }
 .cow-stall-score { font-weight: 750; font-size: 18px; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--stall-accent, var(--txt)); }
 .cow-stall-cat { font-size: 11.5px; font-weight: 650; line-height: 1.3; color: var(--stall-accent, var(--txt)); max-width: 100%; overflow-wrap: break-word; }
-.cow-stall-posture { font-size: 11px; line-height: 1.25; color: var(--muted); max-width: 100%; overflow-wrap: break-word; }
+.cow-stall-cat[data-scored] { border: 1px solid currentColor; border-radius: 6px; background: var(--stall-risk-bg); padding: 2px 4px; }
+.cow-stall-posture { font-size: 11px; font-weight: 700; line-height: 1.25; color: var(--visibility-txt, var(--muted)); max-width: 100%; overflow-wrap: break-word; }
 .cow-stall-detail { padding: 16px 18px; border: 1.5px solid var(--line); border-radius: 14px; background: var(--card2); box-shadow: var(--neu-in-sm); display: grid; gap: 12px; }
 .cow-stall-detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .cow-stall-detail-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-width: 0; }
