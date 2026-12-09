@@ -190,8 +190,8 @@
             <section class="control-section" aria-labelledby="basisTitle">
               <h3 id="basisTitle" class="control-step">Dasar kontrol</h3>
               <div class="auto-src basis-selector">
-                <label class="src-card"><input type="radio" name="controlBasis" id="basisTemperature" value="temperature" checked/><div><b>Suhu DS</b><span>Minimal 1 DS terbaca</span></div></label>
-                <label class="src-card"><input type="radio" name="controlBasis" id="basisThi" value="thi"/><div><b>THI agregat</b><span>Minimal 1 DS + 1 DHT terbaca</span></div></label>
+                <label class="src-card"><input type="radio" name="controlBasis" id="basisTemperature" value="temperature" checked/><div><b>Suhu DS</b><span id="basisTemperatureHint">Minimal 1 DS terbaca</span></div></label>
+                <label class="src-card"><input type="radio" name="controlBasis" id="basisThi" value="thi"/><div><b>THI agregat</b><span id="basisThiHint">Minimal 1 DS + 1 DHT terbaca</span></div></label>
               </div>
               <p id="controlBasisHint" class="hint">Hanya profil terpilih yang mengendalikan relay. Suhu dan THI tersimpan terpisah.</p>
             </section>
@@ -199,7 +199,7 @@
               <h3 id="sourceTitle" class="control-step">Waktu operasi</h3>
               <div class="auto-src">
                 <label class="src-card"><input type="radio" name="autoSrc" id="srcThreshold" value="threshold" checked/><div><b>Sepanjang waktu</b><span>Ikuti threshold terpilih</span></div></label>
-                <label class="src-card"><input type="radio" name="autoSrc" id="srcSchedule" value="schedule"/><div><b>Dalam jadwal</b><span>Threshold + jendela waktu</span></div></label>
+                <label class="src-card"><input type="radio" name="autoSrc" id="srcSchedule" value="schedule"/><div><b>Sesuai jadwal</b><span>Ikuti jendela waktu, tanpa threshold</span></div></label>
               </div>
             </section>
             <section class="control-section protection-section" aria-labelledby="protectionTitle">
@@ -215,12 +215,12 @@
                   <label><span>Maksimal semprot per hari</span><input id="inMaxCycles" aria-describedby="quotaHelp" type="number" step="1" min="1" max="100" value="3" required/></label>
                 </div></div>
               </div>
-              <p id="cycleHelp" class="cycle-help">Threshold memulai semprot selama durasi yang dipilih, bukan menentukan kapan berhenti. Cooldown dihitung sejak sprinkler mati. Sensor tidak terbaca atau jadwal berakhir dapat menghentikan semprot lebih awal.</p>
+              <p id="cycleHelp" class="cycle-help">Cooldown baru dimulai setelah semprot otomatis berhenti.</p>
               <p id="quotaHelp" class="cycle-help">Batas ini menghitung mulai semprot otomatis per hari WIB pada perangkat, dipakai bersama profil Suhu dan THI. Semprot manual tidak termasuk batas otomatis dan menyala sampai dimatikan.</p>
             </section>
           </div>
           <div class="sched-box" id="schedGroup"><div class="sched-head"><span id="scheduleTitle">Jendela jadwal Suhu (maks 6×)</span><button id="btnAddSched" class="btn small"><svg class="icon"><use href="#i-plus"/></svg> Tambah jadwal</button></div><div id="schedList"></div><div id="schedHint" class="hint"></div></div>
-          <div class="control-actions"><p class="hint save-note"><svg class="icon"><use href="#i-lock"/></svg> Pengaturan otomatis memakai pembacaan sensor terkini.</p><div class="control-action-buttons"><button id="btnAutoSetupCancel" class="btn" type="button" hidden>Batal</button><button id="btnSaveCfg" class="btn blue">Simpan pengaturan</button></div></div>
+          <div class="control-actions"><p id="controlSaveNote" class="hint save-note"></p><div class="control-action-buttons"><button id="btnAutoSetupCancel" class="btn" type="button" hidden>Batal</button><button id="btnSaveCfg" class="btn blue">Simpan pengaturan</button></div></div>
         </article>
       </section>
 
@@ -382,10 +382,10 @@
   <div id="autoSetupOverlay" class="auto-setup-overlay" hidden><div id="autoSetupBox" class="auto-setup-box" role="dialog" aria-modal="true" aria-labelledby="controlTitle" aria-describedby="controlHint"></div></div>
 </div>
 
-<script src="js/core.js?v=42"></script>
+<script src="js/core.js?v=43"></script>
 <script src="js/access.js?v=44"></script>
-<script src="js/control.js?v=43"></script>
-<script src="js/telemetry.js?v=45"></script>
+<script src="js/control.js?v=44"></script>
+<script src="js/telemetry.js?v=46"></script>
 <script src="js/herd.js?v=13"></script>
 <script src="js/config.js?v=49"></script>
 <script src="js/live-camera.js?v=3"></script>
@@ -404,7 +404,7 @@ window.addEventListener('error', function (e) {
 }, true);
 </script>
 <script type="module" src="js/firebase.js?v=48"></script>
-<script src="js/app.js?v=72"></script>
+<script src="js/app.js?v=73"></script>
 <script src="js/admin.js?v=47"></script>
 </body>
 </html>

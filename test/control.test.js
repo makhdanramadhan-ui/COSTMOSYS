@@ -82,9 +82,11 @@ test('normalization rejects corrupt profile values and never replaces zero coold
   assert.equal(cfg.threshold,72); assert.equal(cfg.maxDuration,120);
   assert.equal(cfg.cooldown,0); assert.equal(C.normalize({controlBasis:'invalid'}).controlBasis,'temperature');
 });
-test('capability gate needs fresh firmware echo of version 3', () => {
+test('capability gate accepts fresh cycle and schedule-only firmware claims', () => {
   const now=SCS.wibDateTimeMs('2026-11-14','10:30');
   assert.equal(C.canApplyV3({controlPolicyVersion:3,ts:now-1000},now),true);
+  assert.equal(C.canApplyV3({controlPolicyVersion:4,ts:now-1000},now),true);
+  assert.equal(C.canApplyV3({controlPolicyVersion:4,ts:now-120001},now),false);
   assert.equal(C.canApplyV3({controlPolicyVersion:3,ts:now-120001},now),false);
   assert.equal(C.canApplyV3({controlPolicyVersion:2,ts:now},now),false);
   assert.equal(C.canApplyV3({controlPolicyVersion:3},now),false);
@@ -99,12 +101,16 @@ for(const [basis,threshold] of [['temperature',30],['thi',72]]) {
     assert.equal(SCS.decideAutomatic(threshold+5,true,cfg,{...ready,runSeconds:599}),'stay');
     assert.equal(SCS.decideAutomatic(threshold+5,true,cfg,{...ready,runSeconds:600}),'off');
   });
-  test(`${basis}: safety stop, schedule close, bad clock and incomplete inputs stop automatic`, () => {
-    const cfg={threshold,maxDuration:600,cooldown:7200,maxCyclesPerDay:3,autoSrc:'schedule'};
+  test(`${basis}: sensor availability protects threshold mode; schedule uses WIB and no threshold`, () => {
+    const cfg={threshold,maxDuration:600,cooldown:7200,maxCyclesPerDay:3,autoSrc:'threshold'};
     assert.equal(SCS.decideAutomatic(threshold+5,true,cfg,{...ready,complete:false}),'off');
     assert.equal(SCS.decideAutomatic(NaN,true,cfg,ready),'off');
-    assert.equal(SCS.decideAutomatic(threshold+5,true,cfg,{...ready,scheduleActive:false}),'off');
-    assert.equal(SCS.decideAutomatic(threshold+5,false,cfg,{...ready,clockValid:false}),'stay');
+    const scheduled={...cfg,autoSrc:'schedule'};
+    assert.equal(SCS.decideAutomatic(threshold-10,false,scheduled,ready),'on');
+    assert.equal(SCS.decideAutomatic(NaN,true,scheduled,{...ready,complete:false}),'stay');
+    assert.equal(SCS.decideAutomatic(threshold+5,true,scheduled,{...ready,scheduleActive:false}),'off');
+    assert.equal(SCS.decideAutomatic(threshold+5,true,scheduled,{...ready,clockValid:false}),'off');
+    assert.equal(SCS.decideAutomatic(threshold+5,false,scheduled,{...ready,clockValid:false}),'stay');
   });
 }
 test('regression 10:30 start -> 10:40 stop -> 12:40 eligible at 7200 s cooldown', () => {

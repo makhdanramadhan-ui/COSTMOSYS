@@ -74,9 +74,9 @@ test('mode eksklusif: threshold abaikan jadwal', () => {
   assert.equal(SCS.decideAuto(29.0, true, cfg, true), 'stay');
 });
 
-test('jadwal adalah jendela waktu, tetap mengikuti threshold', () => {
+test('jadwal menyalakan sprinkler di jendela tanpa mengikuti threshold', () => {
   const cfg = { threshold: 30.0, autoSrc: 'schedule' };
-  assert.equal(SCS.decideAuto(25.0, false, cfg, true), 'stay');
+  assert.equal(SCS.decideAuto(25.0, false, cfg, true), 'on');
   assert.equal(SCS.decideAuto(30.0, false, cfg, true), 'on');
   assert.equal(SCS.decideAuto(29.0, true, cfg, true), 'stay');
   assert.equal(SCS.decideAuto(35.0, true, cfg, false), 'off');

@@ -15,7 +15,7 @@
   const SOURCES = ['threshold', 'schedule', 'manual'];
   function cycleOf(raw, online, policyVersion) {
     const phase = online && PHASES.includes(raw.cyclePhase) ? raw.cyclePhase : null;
-    return { capable: online && policyVersion === 3, ntpValid: raw.ntpValid === true,
+    return { capable: online && (policyVersion === 3 || policyVersion === 4), ntpValid: raw.ntpValid === true,
       day: typeof raw.cycleDay === 'string' && /^20[0-9]{2}-[0-9]{2}-[0-9]{2}$/.test(raw.cycleDay) ? raw.cycleDay : null,
       today: Number.isInteger(raw.cyclesToday) && raw.cyclesToday >= 0 && raw.cyclesToday <= 100 ? raw.cyclesToday : null,
       phase,

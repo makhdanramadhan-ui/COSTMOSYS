@@ -38,10 +38,30 @@ test('synthetic 10-minute sprays use cooldown from OFF and stop at three shared 
   assert.equal(f.latest().ssr, 1);
   assert.equal(f.latest().cyclesToday, 3);
   await f.api.pushOverride(false);
-  assert.equal(f.latest().cyclePhase, 'cooldown');
+  assert.equal(f.latest().cyclePhase, 'idle');
   await f.api.pushControl({ mode: 'auto', controlBasis: 'temperature' });
   assert.equal(f.latest().cyclesToday, 3);
   assert.equal(f.latest().ssr, 0);
+});
+test('manual OFF does not delay a fresh THI cycle', async () => {
+  const f = fixture('manual');
+  await f.api.pushOverride(true);
+  assert.equal(f.latest().cycleSource, 'manual');
+  await f.api.pushOverride(false);
+  assert.equal(f.latest().cyclePhase, 'idle');
+  await f.api.pushControl({mode:'auto',controlBasis:'thi',thiThreshold:72});
+  assert.equal(f.latest().cycleSource, 'threshold');
+  assert.equal(f.latest().cyclesToday, 1);
+  assert.equal(f.advance(600).cyclePhase, 'cooldown');
+});
+test('scheduled spray starts below threshold and stops at the window end', async () => {
+  const f = fixture('manual');
+  await f.api.pushControl({mode:'auto',tempAutoSrc:'schedule',tempThreshold:125,
+    tempSchN:1,tempSch1Date:'2026-11-14',tempSch1Start:'10:31',tempSch1Dur:2});
+  assert.equal(f.advance(59).ssr, 0);
+  assert.equal(f.advance(1).cycleSource, 'schedule');
+  assert.equal(f.advance(119).ssr, 1);
+  assert.equal(f.advance(1).cyclePhase, 'cooldown');
 });
 test('synthetic unavailable, stale and version-2 capability reject v3 configuration without mutation', async () => {
   for (const scenario of ['unknown', 'stale', 'version2']) {

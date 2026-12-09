@@ -19,7 +19,7 @@
 
   let callbacks = {}, access = null, user = null, virtualNow = null, timer = null, generation = 0;
   let clockOffset=0, frozenClock=query.get('clock')==='fixed' ? Date.parse('2026-11-14T03:30:00Z') : null;
-  const runtime={ day:null, today:0, phase:'idle', source:null, start:0, stop:0, duration:0, cooldown:0 };
+  const runtime={ day:null, today:0, phase:'idle', source:null, start:0, stop:0, duration:0, cooldown:0, manualStart:null };
   let latest=null;
   const control = { mode: scenario === 'manual' || scenario === 'unusual' ? 'manual' : 'auto', manualSsr: 'off' };
   let settings = SCSControl.toFirebase(SCSControl.normalize({
@@ -54,32 +54,44 @@
     if(day && (!runtime.day || day>runtime.day)){runtime.day=day;runtime.today=0;}
     if(scenario==='quota')runtime.today=cfg.maxCyclesPerDay;
     if(scenario==='cooldown' && !runtime.stop){runtime.stop=t;runtime.cooldown=p.cooldown;runtime.phase='cooldown';}
-    const stop=()=>{runtime.phase='cooldown';runtime.stop=t;runtime.source=null;runtime.cooldown=p.cooldown;};
-    if(control.mode==='manual'){
-      if(control.manualSsr==='on'){
-        if(runtime.source!=='manual'){runtime.start=t;runtime.source='manual';}
-        runtime.phase='spraying';
-      }else if(runtime.phase==='spraying')stop();
-    }else{
-      if(runtime.source==='manual')stop();
-      const on=runtime.phase==='spraying';
-      const decision=SCS.decideAutomatic(cfg.controlBasis==='thi'?SCS.thiOf(raw.avg,average(['h1','h2','h3','h4'].map(k=>raw[k]))):raw.avg,on,{...p,maxDuration:on?runtime.duration:p.maxDuration,maxCyclesPerDay:cfg.maxCyclesPerDay},{
-        complete:raw.validMask===63&&(cfg.controlBasis!=='thi'||raw.humidityValidMask===15),clockValid,
-        scheduleActive:SCS.anyScheduleActive(t,p.schedules),runSeconds:(t-runtime.start)/1000,
-        offSeconds:runtime.stop?(t-runtime.stop)/1000:p.cooldown,cyclesToday:runtime.today});
-      if(decision==='off')stop();
-      else if(decision==='on'){runtime.phase='spraying';runtime.source=p.autoSrc;runtime.start=t;runtime.duration=p.maxDuration;runtime.today++;}
-    }
+    const stop=()=>{runtime.phase='cooldown';runtime.stop=t;runtime.source=null;};
+    const wasManual=runtime.manualStart!==null;
+    const scheduleActive=SCS.anyScheduleActive(t,p.schedules);
     if(runtime.phase==='cooldown' && (t-runtime.stop)/1000>=runtime.cooldown)runtime.phase='idle';
-    const remain=runtime.phase==='spraying'&&runtime.source!=='manual'?Math.max(0,runtime.duration-(t-runtime.start)/1000):runtime.phase==='cooldown'?Math.max(0,runtime.cooldown-(t-runtime.stop)/1000):0;
-    Object.assign(raw,{ssr:runtime.phase==='spraying'?1:0,ntpValid:clockValid,cycleDay:day,cyclesToday:runtime.today,cyclePhase:runtime.phase,cycleRemainSec:Math.ceil(remain),cycleSource:runtime.source,sprayStartedTs:runtime.phase==='spraying'?runtime.start:0,cooldownUntilTs:clockValid&&runtime.phase==='cooldown'?runtime.stop+runtime.cooldown*1000:0});
+    if(control.mode==='manual'){
+      if(runtime.phase==='spraying') stop();
+      else if(control.manualSsr==='on' && !wasManual) runtime.manualStart=t;
+      if(control.manualSsr!=='on') runtime.manualStart=null;
+    }else if(wasManual){
+      runtime.manualStart=null;
+    }else{
+      const on=runtime.phase==='spraying';
+      const decision=on && runtime.source!==p.autoSrc ? 'off' : SCS.decideAutomatic(
+        cfg.controlBasis==='thi'?SCS.thiOf(raw.avg,average(['h1','h2','h3','h4'].map(k=>raw[k]))):raw.avg,
+        on,{...p,maxDuration:on?runtime.duration:p.maxDuration,cooldown:runtime.phase==='cooldown'?runtime.cooldown:p.cooldown,maxCyclesPerDay:cfg.maxCyclesPerDay},{
+          complete:raw.validCount>0&&(cfg.controlBasis!=='thi'||raw.humidityValidMask>0),clockValid,scheduleActive,
+          runSeconds:(t-runtime.start)/1000,offSeconds:runtime.phase==='cooldown'?(t-runtime.stop)/1000:p.cooldown,cyclesToday:runtime.today});
+      if(on && decision==='off')stop();
+      else if(decision==='on'){
+        runtime.phase='spraying'; runtime.source=p.autoSrc; runtime.start=t;
+        runtime.duration=p.maxDuration; runtime.cooldown=p.cooldown; runtime.today++;
+      }
+    }
+    const manual=runtime.manualStart!==null;
+    const phase=manual?'spraying':runtime.phase;
+    const remain=manual?null:runtime.phase==='spraying'?Math.max(0,runtime.duration-(t-runtime.start)/1000):runtime.phase==='cooldown'?Math.max(0,runtime.cooldown-(t-runtime.stop)/1000):0;
+    Object.assign(raw,{ssr:phase==='spraying'?1:0,ntpValid:clockValid,cycleDay:day,cyclesToday:runtime.today,cyclePhase:phase,
+      cycleRemainSec:remain===null?null:Math.ceil(remain),cycleSource:manual?'manual':runtime.source,
+      sprayStartedTs:manual?runtime.manualStart:runtime.phase==='spraying'?runtime.start:0,
+      autoSrc:p.autoSrc,mode:cfg.mode,
+      cooldownUntilTs:clockValid&&phase==='cooldown'?runtime.stop+runtime.cooldown*1000:0,sch:scheduleActive?1:0});
     return raw;
   }
   function sample(t) {
     if (scenario === 'unknown') return null;
     const hot = ['hot','manual','cycle','cooldown','quota','time-unavailable','stress','stress-berat'].includes(scenario);
     const baseTemp = hot ? 31.4 : scenario === 'stress-normal' ? 23.0 : scenario === 'stress-ringan' ? 26.8 : scenario === 'thi' ? 31.0 : 29.2;
-    const raw = { ts: t, measuredTs: t, controlPolicyVersion: scenario==='version2'?2:3, controlBasis: settings.controlBasis, leftOnline: true, leftAgeMs: 800 };
+    const raw = { ts: t, measuredTs: t, controlPolicyVersion: scenario==='version2'?2:scenario==='version3'?3:SCSControl.SCHEDULE_CAPABILITY_VERSION, controlBasis: settings.controlBasis, leftOnline: true, leftAgeMs: 800 };
     const dsMissing = query.has('dsValid')
       ? Array.from({ length: 6 }, (_, i) => i).slice(Math.max(0, Math.min(6, Number(query.get('dsValid')))))
       : (scenario === 'partial' ? [2, 5] : []);

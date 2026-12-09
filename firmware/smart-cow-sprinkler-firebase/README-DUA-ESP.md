@@ -15,7 +15,7 @@ FINAL menggantikan/merename **plusAHT** sesuai permintaan. Tidak ada pembacaan A
 
 Target **ESP32 klasik/WROOM-32, ESP32 Dev Module**. Paket FINAL **versi 3, 56 byte**, sama persis pada kedua sisi; tidak kompatibel dengan paket DS-only v1 atau AHT v2. ACK, boot ID, sequence, dan tiga retry tetap tersedia.
 
-Kanan **v3.1** menambah kontrol Suhu/THI dan jadwal bersyarat. **Upload ulang kanan**, termasuk header di folder yang sama. Kiri FINAL v3 tidak berubah dan tetap kompatibel. Web hanya mengizinkan Simpan/aktivasi otomatis baru setelah mendapat telemetry fresh `controlPolicyVersion=2`. Setting suhu lama tetap dibaca; jadwal pada v3.1 tidak lagi paksa ON.
+Kanan melaporkan `controlPolicyVersion=4` untuk mendukung jadwal tanpa threshold. Struktur pengaturan Firebase tetap versi 3. Upload ulang kanan bersama header; kiri FINAL v3 tidak perlu diubah.
 
 ## 1. Wiring
 
@@ -82,7 +82,7 @@ Database/project tetap `smartcow-de25f`, device `cow-sprinkler-01`; hanya kanan 
 - **Nol DS valid:** FINAL tetap memperbarui latest/log/status, `avg` tidak ada. Rules baru mendukung kondisi ini tanpa suhu palsu, sehingga DHT/relay tetap dapat dipantau. Varian DS-only lama masih melewati latest/log saat semua DS invalid.
 - Dashboard baru membaca mask dan freshness; enam/empat kartu tidak hilang saat sensor putus. Data kedaluwarsa tidak ditandai LIVE dan status relay lama tidak dianggap status kini.
 - **THI agregat** dihitung dari rata-rata DS valid (T °C) dan rata-rata RH valid (%): `(1.8*T+32) - (0.55-0.0055*RH)*(1.8*T-26)`. Contoh 30 °C + 70%RH → **81,38**. `thi` tersedia bila minimal 1 DS dan 1 RH valid/fresh; `thiComplete=true` hanya bila kesepuluh input lengkap. Tidak memakai suhu DHT, tidak memerlukan pairing per titik; ini pendekatan agregat, bukan THI lokal/diagnosis stres.
-- Telemetry/status juga melaporkan `controlPolicyVersion=2` dan `controlBasis=temperature|thi` yang sedang diterapkan. Web menghitung ulang THI dengan freshness kanal, bukan menampilkan THI lama saat input hilang.
+- Telemetry/status melaporkan kemampuan firmware (`controlPolicyVersion=4`) dan profil yang sedang diterapkan (`controlBasis=temperature|thi`). Web menghitung ulang THI dengan freshness kanal, bukan menampilkan THI lama saat input hilang.
 
 Lokasi Firebase:
 
@@ -92,13 +92,12 @@ devices/cow-sprinkler-01/{telemetry/latest, telemetry/log, control, events, stat
 
 ## 5. Kontrol sprinkler
 
-- **Auto suhu:** memakai rata-rata DS valid/fresh, minimal 1 DS. Tanpa DS valid → OFF. DHT gagal tidak memblokir.
-- Default threshold **30 °C**, hysteresis **1 °C**, maksimum nyala **120 detik**, cooldown **60 detik**. Setting berasal dari control Firebase.
-- **Auto THI:** minimal 1 DS + 1 RH valid/fresh. Tanpa salah satunya → OFF. Default contoh threshold **72**, durasi semprot **120 detik**, cooldown **60 detik**. Angka THI perlu disesuaikan dengan protokol evaluasi kandang.
-- **Jadwal mengikuti dasar terpilih**: Suhu saja atau THI saja. Slot merupakan jendela waktu bertanggal WIB, membutuhkan NTP, dan boleh melintasi tengah malam. Di dalam slot relay tetap mengikuti threshold/hysteresis, kelengkapan input, maksimum durasi dan cooldown; di luar slot selalu OFF. Contoh THI 68, threshold 72, slot 14:00–14:10 → tetap OFF. Jika THI ≥72 relay boleh ON; berakhir paling lambat 14:10. Nilai tetap tinggi bisa memicu siklus baru setelah cooldown selama jendela aktif.
-- **Manual ON bertahan sampai OFF**, termasuk saat internet putus. Hanya manual yang melewati kelengkapan sensor, maksimum durasi dan cooldown otomatis.
+- **Otomatis threshold:** mulai saat Suhu/THI mencapai atau melebihi threshold, jika waktu WIB dan input yang diperlukan valid, kuota belum habis, dan tidak sedang cooldown dari semprot otomatis sebelumnya. Suhu memakai minimal 1 DS; THI minimal 1 DS + 1 RH. Penurunan nilai di bawah threshold tidak menghentikan semprot yang sudah dimulai, tetapi hilangnya input yang diperlukan menghentikannya.
+- **Otomatis jadwal:** mulai di dalam jendela WIB tanpa menunggu Suhu/THI atau threshold. Berhenti saat jendela berakhir, waktu tidak valid, atau batas durasi tercapai. Durasi maksimum, cooldown, dan kuota harian tetap berlaku.
+- **Cooldown** dihitung sejak semprot otomatis berhenti. Mengubah threshold, profil, atau mode tidak memotong cooldown otomatis yang sudah berjalan. Menyalakan atau menghentikan semprot manual tidak membuat cooldown baru dan tidak menambah kuota otomatis.
+- **Manual ON bertahan sampai OFF**, termasuk saat internet putus. Mode manual tidak dibatasi oleh durasi, cooldown, atau kuota otomatis.
 - Profil Suhu dan THI memiliki setting/jadwal terpisah. Control v2 memakai awalan `temp`/`thi` (mis. `tempThreshold`, `thiThreshold`, `tempSchN`, `thiSch1Date/Start/Dur`). Field legacy selalu profil suhu; THI 72 tidak pernah dikirim sebagai suhu 72 °C. Edit web tidak diterapkan sampai **Simpan Pengaturan**; pindah Manual/Otomatis langsung memakai profil terapan terakhir.
-- Boot relay OFF; kontrol kembali default sampai Firebase terbaca, belum ada persistensi setting tahan reboot. Internet putus tidak otomatis menghentikan kontrol lokal bila data/link lokal tersedia.
+- Boot relay OFF dan menunggu konfigurasi Firebase pertama sebelum memproses kontrol. Internet putus setelah konfigurasi diterima tidak otomatis menghentikan kontrol lokal bila syarat mode tetap terpenuhi.
 - HTTP/TLS berjalan di task terpisah; snapshot/konfigurasi ditukar melalui queue. Antrean event offline hanya RAM terbatas, bukan arsip tahan mati daya.
 - Web hanya mengirim pengaturan/manual dan mencerminkan status. Tidak mengirim otomatisasi/auto-off sendiri atau menimpa control saat login.
 
@@ -113,14 +112,14 @@ Web login lewat formulir Firebase Authentication, konfigurasi publik `js/firebas
 Kedua FINAL berhasil dikompilasi terpisah sebagai `.ino`: PlatformIO `esp32dev`, Arduino-ESP32 **2.0.17**, OneWire **2.3.8**, DallasTemperature **4.0.6**, DHT **1.4.7**, Adafruit Unified Sensor **1.1.15**, ArduinoJson **7.4.3** untuk kanan. Callback core 3.x disediakan tetapi belum dikompilasi pada core 3.x. Warning berasal dari library OneWire, build berhasil. Belum upload/uji sensor, radio 15 m, atau relay nyata.
 
 1. Tanpa AC, 6 DS + 4 DHT terbaca; bandingkan dengan alat referensi dan hitung manual rata-rata DS.
-2. Auto suhu: melampaui threshold → ON; turun melewati hysteresis → OFF; maksimum durasi → OFF, cooldown dipatuhi.
-3. Cabut daya sebelum melepas satu DS, nyalakan: DS tersebut invalid, rata-rata parsial, auto suhu tidak ON.
-4. Matikan kiri: setelah timeout DS4–6/DHT3–4 invalid dan auto suhu OFF; kartu tetap ada.
+2. Auto suhu: mencapai threshold → ON; turun di bawah threshold sebelum durasi habis → tetap ON; batas durasi → OFF, baru mulai cooldown.
+3. Cabut daya sebelum melepas satu DS, nyalakan: channel itu invalid; auto suhu tetap memakai rata-rata DS valid jika masih ada.
+4. Matikan kiri: setelah timeout DS4–6/DHT3–4 invalid. Auto suhu masih bisa berjalan jika DS kanan tersedia; auto THI butuh suhu dan RH yang masih valid.
 5. Lepas satu DHT saat daya mati, nyalakan: hanya channel itu hilang; DS lengkap tetap dapat mengontrol threshold.
 6. Semua DS invalid, DHT ada: latest baru dengan `validCount=0`, tanpa avg; RH dan status relay tetap diperbarui.
 7. Putus internet saja/boot tanpa Wi-Fi: sensor dan logika lokal tetap berjalan, HTTP tidak menahan loop; NTP/jadwal punya keterbatasan boot.
 8. Reboot kiri: boot ID baru diterima. Uji router reconnect/kanal dan jarak nyata 15 m saat sapi/orang bergerak.
-9. Uji THI: bandingkan rumus dengan angka rata-rata DS/RH; lepas satu DHT → auto THI OFF, auto suhu tetap boleh jika DS lengkap. Pindah profil dan pastikan threshold/durasi/cooldown/jadwal terpisah.
-10. Uji jadwal Suhu dan THI: bawah threshold saat slot mulai tetap OFF; threshold tercapai boleh ON; hysteresis/maksimum/cooldown tetap berlaku; akhir slot OFF walau nilai tinggi. Uji slot melewati tengah malam dan NTP belum valid.
+9. Uji THI: bandingkan rumus dengan rata-rata DS/RH; jika seluruh input RH hilang, auto THI berhenti, tetapi auto suhu masih boleh berjalan selama ada DS.
+10. Uji jadwal: saat slot aktif relay dapat ON meski di bawah threshold; saat slot berakhir relay OFF. Verifikasi batas durasi, kuota, cooldown setelah otomatis berhenti, slot melewati tengah malam, dan NTP tidak valid.
 11. Uji manual terpisah, pahami ON menetap saat internet/data putus. Tutup browser tidak mematikan relay.
 12. Saat ESP berhenti mengirim, web harus berhenti menunjukkan LIVE; relay menjadi belum diketahui. Jangan sambungkan AC sebelum uji dan keselamatan diperiksa.

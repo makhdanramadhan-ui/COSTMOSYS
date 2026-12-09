@@ -35,7 +35,7 @@ struct CycleState {
   CycleSource source;
   bool sprayThi, clockOk, dirty, recoveringCooldown;
   uint32_t startMs, limitMs, endMs, retryMs;
-  int64_t lastEpochMs;
+  int64_t lastEpochMs, manualStartedTs;
   uint32_t lastClockMs;
 };
 
@@ -119,6 +119,7 @@ inline void endCycle(CycleState &n, const CycleEnv &e) {
 }
 
 inline int32_t cycleRemainSec(const CycleState &st, uint32_t nowMs) {
+  if (st.source == CycleSource::Manual) return -1;
   if (st.p.phase == uint8_t(CyclePhase::Spraying)) {
     if (!st.limitMs) return -1;
     uint32_t el = nowMs - st.startMs;
@@ -149,20 +150,24 @@ CycleOut cycleStep(CycleState &st, const CycleEnv &e, Save save) {
     }
   }
 
-  if (n.p.phase == uint8_t(CyclePhase::Spraying)) {
-    bool manualRun = n.source == CycleSource::Manual;
-    bool complete = n.sprayThi ? e.completeThi : e.completeTemp;
+  if (n.source == CycleSource::Manual) {
+    if (!e.manualMode || !e.manualOn) {
+      out.type = "manual_off";
+      out.reason = e.manualMode ? "perintah web" : "mode auto";
+      n.source = CycleSource::None;
+      n.manualStartedTs = 0;
+    }
+  } else if (n.p.phase == uint8_t(CyclePhase::Spraying)) {
     const char *why = nullptr;
-    if (manualRun) {
-      if (!e.manualMode) why = "mode auto";
-      else if (!e.manualOn) why = "perintah web";
-    } else if (e.manualMode) why = "mode manual";
+    if (e.manualMode) why = "mode manual";
     else if (e.manualOffEdge) why = "perintah web";
-    else if (!complete) why = "sensor tidak lengkap / stale";
-    else if (n.source == CycleSource::Schedule && !e.scheduleActive) why = "di luar jendela jadwal";
-    else if (n.limitMs && msReached(e.nowMs, n.startMs + n.limitMs)) why = "durasi maks";
+    else if ((n.source == CycleSource::Schedule) != e.autoSchedule) why = "sumber otomatis berubah";
+    else if (n.source == CycleSource::Schedule) {
+      if (!n.clockOk || !e.scheduleActive) why = "di luar jendela jadwal";
+    } else if (!(n.sprayThi ? e.completeThi : e.completeTemp)) why = "sensor tidak lengkap / stale";
+    if (!why && n.limitMs && msReached(e.nowMs, n.startMs + n.limitMs)) why = "durasi maks";
     if (why) {
-      out.type = manualRun ? "manual_off" : "auto_off";
+      out.type = "auto_off";
       out.reason = why;
       endCycle(n, e);
     }
@@ -184,21 +189,16 @@ CycleOut cycleStep(CycleState &st, const CycleEnv &e, Save save) {
 
   bool saved = false;
   if (e.manualMode) {
-    if (e.manualOn && n.p.phase != uint8_t(CyclePhase::Spraying) && !out.type) {
-      CycleState a = n;
-      a.p.phase = uint8_t(CyclePhase::Spraying);
-      a.source = CycleSource::Manual;
-      a.startMs = e.nowMs;
-      a.limitMs = 0;
-      a.sprayThi = e.thiBasis;
-      a.p.sprayStartedTs = a.clockOk ? e.epochMs : 0;
-      a.p.cycleCooldownS = e.cooldownS;
-      a.p.cooldownUntilTs = 0;
-      if (save(a.p)) { n = a; n.dirty = false; saved = true; out.type = "manual_on"; out.reason = "perintah web"; }
+    if (e.manualOn && n.source != CycleSource::Manual && !out.type) {
+      n.source = CycleSource::Manual;
+      n.startMs = e.nowMs;
+      n.manualStartedTs = n.clockOk ? e.epochMs : 0;
+      out.type = "manual_on";
+      out.reason = "perintah web";
     }
-  } else if (n.p.phase == uint8_t(CyclePhase::Idle) && n.clockOk && !n.dirty && !e.manualOffEdge &&
-             (e.thiBasis ? e.completeThi : e.completeTemp) && n.p.cyclesToday < e.maxCycles &&
-             e.value >= e.threshold && (!e.autoSchedule || e.scheduleActive)) {
+  } else if (n.p.phase == uint8_t(CyclePhase::Idle) && n.clockOk && !n.dirty && !e.manualOffEdge && !out.type &&
+             n.p.cyclesToday < e.maxCycles &&
+             (e.autoSchedule ? e.scheduleActive : ((e.thiBasis ? e.completeThi : e.completeTemp) && e.value >= e.threshold))) {
     CycleState a = n;
     a.p.cyclesToday++;
     a.p.phase = uint8_t(CyclePhase::Spraying);
@@ -215,7 +215,7 @@ CycleOut cycleStep(CycleState &st, const CycleEnv &e, Save save) {
       n = a;
       saved = true;
       out.type = "auto_on";
-      out.reason = e.thiBasis ? "THI >= threshold" : "suhu DS >= threshold";
+      out.reason = e.autoSchedule ? "jadwal aktif" : (e.thiBasis ? "THI >= threshold" : "suhu DS >= threshold");
     }
   }
 
@@ -225,7 +225,7 @@ CycleOut cycleStep(CycleState &st, const CycleEnv &e, Save save) {
     n.retryMs = e.nowMs + CYCLE_RETRY_MS;
   }
   st = n;
-  out.relayOn = st.p.phase == uint8_t(CyclePhase::Spraying);
+  out.relayOn = st.source == CycleSource::Manual || st.p.phase == uint8_t(CyclePhase::Spraying);
   return out;
 }
 
@@ -266,8 +266,8 @@ inline bool formatSprayLcd(CycleSource source, uint32_t elapsedMs, int32_t remai
   } else if (source != CycleSource::Threshold && source != CycleSource::Schedule) {
     return false;
   } else if (elapsedMs < LCD_AUTO_INTRO_MS / 2) {
-    top = "Threshold";
-    bottom = "tercapai,";
+    top = source == CycleSource::Schedule ? "Jadwal" : "Threshold";
+    bottom = source == CycleSource::Schedule ? "aktif," : "tercapai,";
   } else if (elapsedMs < LCD_AUTO_INTRO_MS) {
     top = "Menyalakan";
     bottom = "sprinkler...";

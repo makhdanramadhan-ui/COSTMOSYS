@@ -4,6 +4,7 @@
   else root.SCSControl = api;
 })(typeof self !== 'undefined' ? self : globalThis, (SCS) => {
   const POLICY_VERSION = 3;
+  const SCHEDULE_CAPABILITY_VERSION = 4;
   const MAX_COOLDOWN = 86400;
   const MAX_CYCLES = 100;
   const RESET_DEFAULTS = Object.freeze({ temperature: 30, thi: 72, maxDuration: 600, cooldown: 7200, maxCyclesPerDay: 3 });
@@ -46,7 +47,8 @@
     const basis = basisOf(cfg);
     const checks = [['threshold', cfg.threshold, NORMAL_RANGES[basis]], ['maxDuration', cfg.maxDuration, NORMAL_RANGES.maxDuration],
       ['cooldown', cfg.cooldown, NORMAL_RANGES.cooldown], ['maxCyclesPerDay', cfg.maxCyclesPerDay, NORMAL_RANGES.maxCyclesPerDay]];
-    return checks.filter(([, value, [min, max]]) => !(value >= min && value <= max)).map(([key, value, range]) => ({ key, value, range }));
+    return checks.filter(([key, value, [min, max]]) => (key !== 'threshold' || cfg.autoSrc !== 'schedule') &&
+      !(value >= min && value <= max)).map(([key, value, range]) => ({ key, value, range }));
   }
   function fromFirebase(raw = {}) {
     if (raw.controlPolicyVersion === 2 || raw.controlPolicyVersion === 3) {
@@ -80,9 +82,9 @@
     return out;
   }
   function canApplyV3(latest, nowMs = Date.now()) {
-    if (latest?.controlPolicyVersion !== POLICY_VERSION || typeof latest.ts !== 'number' || !Number.isFinite(latest.ts)) return false;
+    if (![POLICY_VERSION, SCHEDULE_CAPABILITY_VERSION].includes(latest?.controlPolicyVersion) || !Number.isFinite(latest.ts)) return false;
     if (!Number.isFinite(nowMs)) return false;
     return nowMs - latest.ts <= 120000 && latest.ts - nowMs <= 5000;
   }
-  return {normalize,profile,capture,selectBasis,resetDefaults,unusualSettings,fromFirebase,toFirebase,basisOf,canApplyV3,POLICY_VERSION,MAX_COOLDOWN,MAX_CYCLES,RESET_DEFAULTS,NORMAL_RANGES};
+  return {normalize,profile,capture,selectBasis,resetDefaults,unusualSettings,fromFirebase,toFirebase,basisOf,canApplyV3,POLICY_VERSION,SCHEDULE_CAPABILITY_VERSION,MAX_COOLDOWN,MAX_CYCLES,RESET_DEFAULTS,NORMAL_RANGES};
 });

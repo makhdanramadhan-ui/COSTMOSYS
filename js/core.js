@@ -13,7 +13,7 @@
     return 'threshold';
   }
   function decideAuto(avg, on, cfg, schedActive) {
-    if (autoSrcOf(cfg) === 'schedule' && !schedActive) return on ? 'off' : 'stay';
+    if (autoSrcOf(cfg) === 'schedule') return schedActive ? (on ? 'stay' : 'on') : (on ? 'off' : 'stay');
     return decideSprinkler(avg, on, cfg);
   }
   function thiOf(t, rh) {
@@ -22,15 +22,17 @@
     return (1.8*t+32) - (0.55-0.0055*rh)*(1.8*t-26);
   }
   function decideAutomatic(value, on, cfg, state) {
-    if (!state.complete || typeof value !== 'number' || !Number.isFinite(value)) return 'off';
-    if (autoSrcOf(cfg) === 'schedule' && !state.scheduleActive) return 'off';
+    const scheduled = autoSrcOf(cfg) === 'schedule';
+    if (scheduled) {
+      if (!state.scheduleActive || on && state.clockValid !== true) return 'off';
+    } else if (!state.complete || typeof value !== 'number' || !Number.isFinite(value)) return 'off';
     if (on) return state.runSeconds >= cfg.maxDuration ? 'off' : 'stay';
     if (state.clockValid !== true) return 'stay';
     if (!Number.isInteger(state.cyclesToday) || state.cyclesToday < 0) return 'stay';
     if (!Number.isFinite(state.offSeconds) || state.offSeconds < 0) return 'stay';
     if (state.cyclesToday >= (cfg.maxCyclesPerDay || 3)) return 'stay';
     if (state.offSeconds < cfg.cooldown) return 'stay';
-    return value >= cfg.threshold ? 'on' : 'stay';
+    return scheduled || value >= cfg.threshold ? 'on' : 'stay';
   }
   function classify(avg, cfg) {
     if (avg >= cfg.threshold) return 'bahaya';

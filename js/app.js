@@ -24,11 +24,13 @@ const basisName = cfg => cfg.controlBasis === 'thi' ? 'THI' : 'Suhu';
 const basisUnit = cfg => cfg.controlBasis === 'thi' ? ' THI' : ' °C';
 const metricValue = (view,cfg) => cfg.controlBasis === 'thi' ? view.thi : view.avg;
 const firmwareReady = () => sensorView.online && SCSControl.canApplyV3(telemetry, window.SCSFirebase?.now() || Date.now());
+const scheduleReady = () => firmwareReady() && sensorView.controlPolicyVersion === SCSControl.SCHEDULE_CAPABILITY_VERSION;
 const canResetSettings = () => hasAccess('settings') && fbConnected && controlLoaded && transportConnected && firmwareReady() && !savingSettings;
 const settingsLocked = () => !hasAccess('settings') || (CFG.mode !== 'auto' && !autoSetupOpen) || !fbConnected || !controlLoaded || !transportConnected || !firmwareReady() || savingSettings;
 const profileOf = basis => appliedCfg.profiles[basis];
 const isManualMode = () => controlLoaded && appliedCfg.mode === 'manual';
-const isAppliedBasis = basis => controlLoaded && appliedCfg.mode === 'auto' && appliedCfg.controlBasis === basis;
+const isAppliedBasis = basis => controlLoaded && appliedCfg.mode === 'auto' && appliedCfg.controlBasis === basis &&
+  (appliedCfg.autoSrc === 'threshold' || !scheduleReady());
 function markSettingsDirty(){ settingsDirty=true; saveCfg(); $('settingsStatus').textContent=autoSetupOpen ? 'Belum diterapkan. Pilih Terapkan dan aktifkan otomatis.' : 'Belum disimpan. Pilih Simpan pengaturan untuk menerapkan.'; }
 const RESET = SCSControl.RESET_DEFAULTS;
 const resetSummary = `Suhu ${RESET.temperature} °C, THI ${RESET.thi}, semprot ${RESET.maxDuration / 60} menit, cooldown ${RESET.cooldown / 60} menit, maksimal ${RESET.maxCyclesPerDay} kali per hari`;
@@ -199,13 +201,18 @@ function refreshTelemetry(){
   $('btnSprayOn').disabled = $('btnSprayOff').disabled = !hasAccess('operate') || CFG.mode !== 'manual' || !controlLoaded || !fbConnected || !sensorView.online || !transportConnected;
   $('btnManual').disabled = !hasAccess('operate') || !fbConnected || !controlLoaded || !transportConnected || !sensorView.online || savingSettings;
   $('btnAuto').disabled = $('btnManual').disabled || !firmwareReady();
-  autoControl(sensorView.avg);
+  autoControl();
   $('firmwareNotice').hidden=firmwareReady();
-  $('btnSaveCfg').disabled = settingsLocked();
+  const locked = settingsLocked(), scheduled = curAutoSrc() === 'schedule';
+  $('btnSaveCfg').disabled = locked || scheduled && !scheduleReady();
   $('btnLogNow').disabled = !hasAccess('monitor') || !sensorView.online || !fbConnected;
-  const locked = $('btnSaveCfg').disabled;
-  document.querySelectorAll('.control-card input, .control-card button:not(#btnSaveCfg, #btnResetCfg, #btnAutoSetupCancel)').forEach(el => { el.disabled = locked || el.id === 'btnAddSched' && schedSlots().length >= 6; });
+  document.querySelectorAll('.control-card input, .control-card button:not(#btnSaveCfg, #btnResetCfg, #btnAutoSetupCancel)').forEach(el => {
+    el.disabled = locked || (el.id === 'btnAddSched' && schedSlots().length >= 6) ||
+      (scheduled && (el.id === 'inThreshold' || el.id === 'rangeThreshold'));
+  });
   $('btnResetCfg').disabled = !canResetSettings();
+  updateModeInfo();
+  if (scheduled) updateSchedHint();
   renderConditions();
   if (selectedPage === 'herd') renderCowStalls(herdState(), selectedHerdDay);
 }
@@ -764,24 +771,31 @@ function renderSprinkler(){
 }
 setInterval(renderSprinkler, 1000);
 
-function autoControl(avg){
+function autoControl(){
   if (!sensorView.online){ $('sprinklerReason').textContent = 'Tidak ada status perangkat terbaru. Nilai lama tidak dipakai sebagai data live.'; return; }
-  if (appliedCfg.mode==='auto' && !firmwareReady()){ $('sprinklerReason').textContent='Perangkat belum mengonfirmasi firmware kebijakan 3 terbaru. Pengaturan otomatis terkunci; status relay tetap mengikuti laporan perangkat.'; return; }
-  if (appliedCfg.mode==='auto' && sensorView.controlBasis!==appliedCfg.controlBasis){ $('sprinklerReason').textContent='Setting tersimpan; menunggu ESP kanan menerapkan dasar kontrol yang dipilih.'; return; }
-  if (appliedCfg.mode==='auto' && sensorView.cycle?.phase==='spraying'){ $('sprinklerReason').textContent='Siklus berjalan selama durasi yang dimulai perangkat. Suhu turun bukan syarat berhenti; pengaman sensor dan jadwal tetap berlaku.'; return; }
+  if (appliedCfg.mode === 'manual'){ $('sprinklerReason').textContent = 'Mode manual · status mengikuti laporan perangkat.'; return; }
+  if (!firmwareReady()){ $('sprinklerReason').textContent='Perangkat belum mengonfirmasi kebijakan otomatis yang didukung. Status relay mengikuti laporan perangkat.'; return; }
+  if (sensorView.controlBasis!==appliedCfg.controlBasis || telemetry.autoSrc && telemetry.autoSrc!==appliedCfg.autoSrc){
+    $('sprinklerReason').textContent='Setting tersimpan; menunggu ESP kanan menerapkan pengaturan yang dipilih.'; return;
+  }
+  const scheduleOnly = appliedCfg.autoSrc === 'schedule' && scheduleReady();
+  if (sensorView.cycle?.phase==='spraying'){
+    $('sprinklerReason').textContent = scheduleOnly ? 'Jadwal aktif. Semprot berhenti saat durasi habis atau jendela jadwal berakhir.' : 'Siklus berjalan sesuai durasi perangkat. Turun melewati threshold bukan syarat berhenti.';
+    return;
+  }
   if (appliedCfg.mode==='auto' && (!sensorView.cycle?.ntpValid || !sensorView.cycle.day)){ $('sprinklerReason').textContent='Waktu WIB perangkat belum tersedia. Mulai otomatis diblokir; kuota tidak dihitung dari tanggal browser.'; return; }
   if (appliedCfg.mode==='auto' && sensorView.cycle.today===null){ $('sprinklerReason').textContent='Kuota perangkat belum diketahui. Kelayakan mulai otomatis tidak dapat dipastikan.'; return; }
   if (appliedCfg.mode==='auto' && sensorView.cycle.today>=appliedCfg.maxCyclesPerDay){ $('sprinklerReason').textContent='Batas mulai otomatis hari ini tercapai. Berganti profil atau mode tidak mengatur ulang kuota. Manual tidak termasuk batas otomatis.'; return; }
-  if (appliedCfg.mode==='auto' && sensorView.cycle.phase==='cooldown'){ $('sprinklerReason').textContent='Menunggu cooldown yang dimulai sejak sprinkler mati, sesuai laporan perangkat.'; return; }
+  if (sensorView.cycle.phase==='cooldown'){ $('sprinklerReason').textContent='Cooldown dilaporkan ESP kanan. Threshold tercapai tidak memotong cooldown dari semprot otomatis sebelumnya.'; return; }
   if (appliedCfg.mode==='auto' && !sensorView.cycle.phase){ $('sprinklerReason').textContent='Fase siklus perangkat belum diketahui. Kelayakan mulai otomatis tidak dapat dipastikan.'; return; }
+  if (scheduleOnly){
+    $('sprinklerReason').textContent = telemetry.sch === 1 || telemetry.sch === true ? 'Jendela jadwal aktif · menunggu perangkat memulai semprot.' : 'Menunggu jendela jadwal aktif.';
+    return;
+  }
   const available=appliedCfg.controlBasis==='thi' ? SCSTelemetry.finite(sensorView.thi) : SCSTelemetry.finite(sensorView.avg);
   if(appliedCfg.mode==='auto' && !available){ $('sprinklerReason').textContent=`Otomatis ${basisName(appliedCfg)} diblokir: ${appliedCfg.controlBasis==='thi' ? 'belum ada suhu DS dan RH DHT terkini.' : 'belum ada suhu DS terkini.'}`; return; }
-  if (appliedCfg.mode === 'manual'){
-    $('sprinklerReason').textContent = 'Mode manual · status mengikuti laporan perangkat.';
-  } else {
-    const value=metricValue(sensorView,appliedCfg), gated=appliedCfg.autoSrc==='schedule';
-    $('sprinklerReason').textContent=`${basisName(appliedCfg)} ${fmtValue(value)}${basisUnit(appliedCfg)} · threshold ${appliedCfg.threshold.toFixed(1)}${basisUnit(appliedCfg)}. ${gated ? 'Hanya beroperasi dalam jadwal. ' : ''}Proteksi otomatis tetap aktif.`;
-  }
+  const value=metricValue(sensorView,appliedCfg);
+  $('sprinklerReason').textContent=`${basisName(appliedCfg)} ${fmtValue(value)}${basisUnit(appliedCfg)} · threshold ${appliedCfg.threshold.toFixed(1)}${basisUnit(appliedCfg)}. ${appliedCfg.autoSrc === 'schedule' ? 'Firmware lama masih mengecek threshold dalam jadwal. ' : ''}Proteksi otomatis tetap aktif.`;
 }
 
 function onNewData(raw){
@@ -1365,23 +1379,32 @@ function syncButtons(){
   $('srcThreshold').disabled = $('srcSchedule').disabled = locked;
   $('basisTemperature').checked=CFG.controlBasis==='temperature'; $('basisThi').checked=CFG.controlBasis==='thi';
   $('basisTemperature').disabled=$('basisThi').disabled=locked;
-  ['inThreshold','rangeThreshold','inMaxCycles','inMaxDur','inCooldown'].forEach((id)=>{ $(id).disabled = locked; });
-  $('btnSaveCfg').disabled = locked;
+  ['inMaxCycles','inMaxDur','inCooldown'].forEach(id => { $(id).disabled = locked; });
+  $('inThreshold').disabled = $('rangeThreshold').disabled = locked || !isThresh;
+  $('btnSaveCfg').disabled = locked || !isThresh && !scheduleReady();
   $('btnResetCfg').disabled = !canResetSettings();
   $('btnResetCfg').hidden = CFG.mode !== 'auto' || autoSetupOpen;
   $('btnAutoSetupCancel').hidden = !autoSetupOpen;
   $('btnAutoSetupCancel').disabled = savingSettings;
-  $('controlHint').textContent = autoSetupOpen ? 'Atur threshold dan jadwal dulu. Mode otomatis aktif setelah pengaturan diterapkan.' : CFG.mode === 'auto' ? 'Perubahan berlaku setelah disimpan.' : 'Mode manual aktif. Memilih Otomatis membuka pengaturan ini untuk diatur dan diterapkan lebih dulu.';
+  $('controlHint').textContent = autoSetupOpen ? 'Pilih threshold atau jadwal. Mode otomatis aktif setelah pengaturan diterapkan.' : CFG.mode === 'auto' ? 'Perubahan berlaku setelah disimpan.' : 'Mode manual aktif. Memilih Otomatis membuka pengaturan ini untuk diatur dan diterapkan lebih dulu.';
   $('btnSaveCfg').textContent = savingSettings ? (autoSetupOpen ? 'Mengaktifkan otomatis…' : 'Menyimpan pengaturan…') : !fbConnected ? 'Masuk untuk mengatur' : !controlLoaded ? 'Menunggu pengaturan perangkat' : locked ? 'Pengaturan terkunci' : autoSetupOpen ? 'Terapkan dan aktifkan otomatis' : 'Simpan pengaturan';
   $('btnSaveCfg').setAttribute('aria-busy', String(savingSettings));
   const thi=CFG.controlBasis==='thi';
   for(const id of ['inThreshold','rangeThreshold']){ $(id).min=thi ? 0 : -55; $(id).max=thi ? 120 : 125; $(id).value=CFG.threshold; }
   $('thresholdInputLabel').textContent=`Threshold semprot ${basisName(CFG)}${thi ? ' (indeks)' : ' (°C)'}`;
   $('scheduleTitle').textContent=`Jendela jadwal ${basisName(CFG)} (maks 6×)`;
-  $('controlBasisHint').textContent=`Profil ${basisName(CFG)} menyimpan threshold, durasi, cooldown, dan jadwal terpisah. Batas harian dipakai bersama kedua profil. ${thi ? 'Kontrol THI memakai rata-rata suhu DS dan RH DHT yang terbaca.' : 'Kontrol suhu memakai rata-rata DS yang terbaca dan tidak memerlukan DHT.'} ${autoSetupOpen ? 'Terapkan untuk mengaktifkan mode otomatis.' : 'Simpan untuk menerapkan.'}`;
+  $('controlBasisHint').textContent = isThresh
+    ? `Profil ${basisName(CFG)} memakai ${thi ? 'suhu dan kelembapan' : 'suhu'} terbaru. Batas harian dipakai bersama kedua profil.`
+    : `Jadwal disimpan terpisah untuk profil ${basisName(CFG)}. Suhu dan THI tidak menentukan kapan jadwal menyala.`;
+  $('basisTemperatureHint').textContent = isThresh ? 'Minimal 1 DS terbaca' : 'Pilih jadwal profil Suhu';
+  $('basisThiHint').textContent = isThresh ? 'Minimal 1 DS + 1 DHT terbaca' : 'Pilih jadwal profil THI';
   $('inMaxDur').value = CFG.maxDuration / 60; $('inCooldown').value = CFG.cooldown / 60; $('inMaxCycles').value = CFG.maxCyclesPerDay;
-  $('threshGroup').style.display = '';
-  $('protectGroup').style.display = '';
+  $('protectionTitle').textContent = isThresh ? 'Threshold & proteksi' : 'Durasi & proteksi';
+  $('threshGroup').style.display = isThresh ? '' : 'none';
+  $('cycleHelp').textContent = isThresh
+    ? 'Threshold memulai semprot. Durasi habis atau sensor tidak tersedia bisa menghentikannya. Cooldown mulai setelah semprot otomatis berhenti.'
+    : 'Mulai dalam jendela jadwal tanpa threshold. Berhenti saat durasi habis atau jendela berakhir. Cooldown mulai setelah semprot otomatis berhenti.';
+  $('controlSaveNote').textContent = isThresh ? 'Mode threshold memakai pembacaan sensor terkini.' : 'Mode jadwal memakai waktu WIB perangkat.';
   $('schedGroup').style.display = isThresh ? 'none' : '';
   renderSchedList();
   updateSchedHint();
@@ -1426,6 +1449,9 @@ async function fbPushControl(submitted=SCSControl.normalize(SCSControl.capture(C
   if (!hasAccess('settings') || !fbConnected || !controlLoaded || !transportConnected || !firmwareReady() || !window.SCSFirebase){
     $('settingsStatus').textContent='Belum dikirim: izin, koneksi, dan konfirmasi firmware kebijakan 3 terbaru harus siap.'; return;
   }
+  if (submitted.autoSrc === 'schedule' && !scheduleReady()){
+    $('settingsStatus').textContent='Belum dikirim: perbarui firmware ESP kanan untuk jadwal tanpa threshold.'; return;
+  }
   const revision=accessRevision;
   savingSettings=true; syncButtons();
   try {
@@ -1434,7 +1460,7 @@ async function fbPushControl(submitted=SCSControl.normalize(SCSControl.capture(C
     submitted.mode=mode || appliedCfg.mode;
     appliedCfg=submitted; CFG=SCSControl.normalize(submitted); settingsDirty=false; saveCfg();
     $('settingsStatus').textContent=window.SCS_SYNTHETIC ? `Profil ${basisName(submitted)} diterapkan pada simulasi lokal. Tidak dikirim ke Firebase atau perangkat.` : `Profil ${basisName(submitted)} tersimpan. Menunggu laporan perangkat untuk memastikan penerapan.`;
-    pushEvent(event || `Pengaturan ${basisName(submitted)}: threshold ${submitted.threshold}${basisUnit(submitted)}, ${submitted.autoSrc==='schedule' ? 'dalam jadwal' : 'sepanjang waktu'}`);
+    pushEvent(event || (submitted.autoSrc==='schedule' ? `Pengaturan ${basisName(submitted)}: sesuai jadwal` : `Pengaturan ${basisName(submitted)}: threshold ${submitted.threshold}${basisUnit(submitted)}`));
     return true;
   } catch {
     if(revision!==accessRevision)return;
@@ -1450,19 +1476,23 @@ function updateModeInfo(){
     el.textContent = 'Manual menyala sampai dimatikan, termasuk saat internet putus. Durasi, cooldown, dan batas harian otomatis tidak membatasi manual. Uji tanpa beban AC dahulu.';
     return;
   }
-  el.textContent=`Mulai saat ${basisName(cfg)} ≥ ${cfg.threshold.toFixed(1)}${basisUnit(cfg)} · ${cfg.autoSrc==='schedule' ? 'hanya dalam jadwal' : 'sepanjang waktu'}. Semprot ${cfg.maxDuration / 60} menit, cooldown ${cfg.cooldown / 60} menit sejak mati, maksimal ${cfg.maxCyclesPerDay} mulai otomatis per hari WIB. Tanpa pembacaan sensor: otomatis mati.`;
+  const start = cfg.autoSrc==='schedule'
+    ? (scheduleReady() ? 'Mulai sesuai jadwal WIB, tanpa threshold.' : 'Firmware lama: jadwal masih memerlukan threshold. Perbarui firmware untuk jadwal tanpa threshold.')
+    : `Mulai saat ${basisName(cfg)} ≥ ${cfg.threshold.toFixed(1)}${basisUnit(cfg)}. Tanpa pembacaan sensor, otomatis mati.`;
+  el.textContent=`${start} Semprot maksimal ${cfg.maxDuration / 60} menit, cooldown ${cfg.cooldown / 60} menit setelah semprot otomatis berhenti, maksimal ${cfg.maxCyclesPerDay} mulai per hari WIB.`;
 }
 function updateSchedHint(){
   const el = $('schedHint'); if (!el) return;
   if (curAutoSrc() === 'threshold'){ el.textContent = ''; el.style.display = 'none'; return; }
   el.style.display = '';
   const slots = schedSlots();
+  if (!scheduleReady()){ el.textContent = 'Jadwal tanpa threshold memerlukan firmware ESP kanan yang baru. Pengaturan jadwal belum dapat diterapkan.'; return; }
   if (!slots.length){ el.textContent = 'Belum ada jadwal. Tambahkan minimal satu.'; return; }
   const now = Date.now();
   const run = SCS.anyScheduleActive(now, slots);
   const nx = SCS.nextSchedule(now, slots);
   const daftar = slots.map((s) => SCS.formatIDSlot(s)).join(', ');
-  el.textContent = `${basisName(CFG)} · ${slots.length} jendela: ${daftar}. ` + (run ? 'Jendela aktif, bukan perintah menyala. ' : (nx ? `Berikutnya ${SCS.formatIDSlot(nx)}. ` : '')) + `Tetap mengikuti threshold ${CFG.threshold}${basisUnit(CFG)}, durasi semprot, cooldown sejak mati, dan batas harian bersama.`;
+  el.textContent = `${basisName(CFG)} · ${slots.length} jendela: ${daftar}. ` + (run ? 'Jendela sedang aktif.' : (nx ? `Berikutnya ${SCS.formatIDSlot(nx)}.` : ''));
 }
 let fbTries = 0, authResolved=false, sessionWaitTimer=null;
 function sessionStatus(message, failed=false){
@@ -1634,6 +1664,7 @@ function readSettingsInputs(){
   const fields=[['inThreshold','threshold',CFG.controlBasis==='thi' ? 0 : -55,CFG.controlBasis==='thi' ? 120 : 125],
     ['inMaxDur','maxDuration',1,10800],['inCooldown','cooldown',0,86400],['inMaxCycles','maxCyclesPerDay',1,100]];
   for(const [id,key,min,max] of fields){
+    if (key === 'threshold' && CFG.autoSrc === 'schedule') continue;
     const value=Number($(id).value) * (key==='maxDuration' || key==='cooldown' ? 60 : 1);
     if($(id).value.trim() && Number.isFinite(value)){
       const bounded=Math.max(min,Math.min(max,value));
@@ -1650,17 +1681,18 @@ $('basisThi').onchange=()=>changeBasis('thi');
 $('srcThreshold').onchange = () => { readSettingsInputs(); CFG.autoSrc = 'threshold'; markSettingsDirty(); syncButtons(); };
 $('srcSchedule').onchange = () => { readSettingsInputs(); CFG.autoSrc = 'schedule'; markSettingsDirty(); syncButtons(); };
 $('btnSaveCfg').onclick = async ()=>{
-  for (const id of ['inThreshold','inMaxDur','inCooldown','inMaxCycles']) if (!$(id).reportValidity()) return;
+  const fields = curAutoSrc() === 'threshold' ? ['inThreshold','inMaxDur','inCooldown','inMaxCycles'] : ['inMaxDur','inCooldown','inMaxCycles'];
+  for (const id of fields) if (!$(id).reportValidity()) return;
   CFG.autoSrc = $('srcSchedule').checked ? 'schedule' : 'threshold';
   readSettingsInputs();
   CFG.schedules = readSchedList();
   saveCfg(); syncButtons(); renderSensors(); drawChart();
   const mode = autoSetupOpen ? 'auto' : null;
   const lines = unusualLines(CFG);
-  let submitted, event = mode ? `Mode otomatis diaktifkan: ${basisName(CFG)} threshold ${CFG.threshold}${basisUnit(CFG)}, ${CFG.autoSrc==='schedule' ? 'dalam jadwal' : 'sepanjang waktu'}` : null;
+  let submitted, event = mode ? `Mode otomatis diaktifkan: ${CFG.autoSrc==='schedule' ? 'sesuai jadwal WIB' : `${basisName(CFG)} threshold ${CFG.threshold}${basisUnit(CFG)}`}` : null;
   if (lines.length){
     const keep = mode ? 'Tetap terapkan' : 'Tetap simpan';
-    const choice = await askConfirm('Pengaturan threshold tidak normal', unusualMessage(lines, `Pilih ${keep} jika nilai ini memang disengaja.`), { yes: 'Reset ke default', alt: keep, tone: 'blue' });
+    const choice = await askConfirm('Pengaturan di luar rentang umum', unusualMessage(lines, `Pilih ${keep} jika nilai ini memang disengaja.`), { yes: 'Reset ke default', alt: keep, tone: 'blue' });
     if (!choice) return;
     if (choice === true){ submitted = SCSControl.resetDefaults(CFG); event = `Pengaturan direset ke default (${resetSummary})${mode ? ' lalu mode otomatis diaktifkan' : ''}`; }
   }

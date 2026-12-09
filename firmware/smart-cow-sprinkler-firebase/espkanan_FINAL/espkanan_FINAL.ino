@@ -58,6 +58,7 @@ constexpr uint32_t WIFI_STORE_MAGIC = 0x57464331;
 constexpr uint8_t MAX_SLOTS = 6;
 const char FW_VERSION[] = "3.1.1-final-thi-mac-check";
 constexpr uint8_t CONTROL_POLICY_VERSION = 3;
+constexpr uint8_t CONTROL_CAPABILITY_VERSION = 4;
 
 constexpr uint32_t PACKET_MAGIC = 0x53435732;
 constexpr uint8_t PACKET_VERSION = 3;
@@ -620,7 +621,7 @@ void fillHumidity(JsonDocument &doc, const Snapshot &state) {
 
 void fillTelemetry(JsonDocument &doc, const Snapshot &state) {
   doc["schemaVersion"] = 3;
-  doc["controlPolicyVersion"] = CONTROL_POLICY_VERSION;
+  doc["controlPolicyVersion"] = CONTROL_CAPABILITY_VERSION;
   doc["ntpValid"] = state.cycleClock;
   if (state.cycleClock && state.cycle.day[0]) doc["cycleDay"] = state.cycle.day; else doc["cycleDay"] = nullptr;
   doc["cyclesToday"] = state.cycle.cyclesToday;
@@ -684,7 +685,7 @@ void sendStatus(const Snapshot &state) {
   doc["lastSeen"][".sv"] = "timestamp";
   doc["ip"] = WiFi.localIP().toString();
   doc["fw"] = FW_VERSION;
-  doc["controlPolicyVersion"] = CONTROL_POLICY_VERSION;
+  doc["controlPolicyVersion"] = CONTROL_CAPABILITY_VERSION;
   doc["controlBasis"] = state.useThi ? "thi" : "temperature";
   doc["thiComplete"] = state.thiComplete;
   if (isfinite(state.thi)) doc["thi"] = state.thi;
@@ -1305,8 +1306,12 @@ void loop() {
   buildSnapshot(state);
   state.scheduleOn = strcmp(control.mode, "auto") == 0 &&
     strcmp(control.autoSource, "schedule") == 0 && schedActiveNow();
-  applyLogic(state);
+  if (manualObserved) applyLogic(state);
   state.cycle = cycleState.p; state.cycleSource = cycleState.source;
+  if (state.cycleSource == CycleSource::Manual) {
+    state.cycle.phase = uint8_t(CyclePhase::Spraying);
+    state.cycle.sprayStartedTs = cycleState.manualStartedTs;
+  }
   state.cycleClock = cycleState.clockOk; state.cycleRemain = cycleRemainSec(cycleState, millis());
   state.cycleElapsedMs = millis() - cycleState.startMs;
   state.relayOn = relayOn;
