@@ -9,7 +9,7 @@ let lastUpdate = null;
 let sprinklerOn = false;
 let herdDays = null, herdResolved = false, herdFailed = false, herdView = SCSHerd.view(null), selectedHerdDay = null, telemetryResolved = false, latestLiveCamStatus = null, selectedStallId = null;
 let history = [];
-let chartLogs = [], chartHours = 1, chartFloor = 0;
+let chartLogs = [], chartHours = 1, chartFloor = 0, chartPlot = null, chartPointerX = null;
 let logs = [];
 let events = [];
 try { const saved = JSON.parse(localStorage.getItem('scs_events') || '[]'); if (Array.isArray(saved)) events = saved.slice(0,50); } catch {}
@@ -794,7 +794,7 @@ function drawChart(){
   const sparse = data.length < 2;
   $('chartEmpty').hidden = !sparse;
   ctx.font = '400 12px Manrope,"Segoe UI",sans-serif';
-  if (sparse) return;
+  if (sparse){ chartPlot = null; showChartTip(); return; }
   const rh = $('chartMetric').value === 'humidity';
   const thi=$('chartMetric').value==='thi';
   const showThreshold=!rh && isAppliedBasis(thi ? 'thi' : 'temperature');
@@ -839,6 +839,38 @@ function drawChart(){
   };
   draw(thi ? T.thi : T.avg, seriesValue);
   drawTimeAxis(ctx, T, start, end, L, R, B);
+  const unit = thi ? '' : rh ? ' %RH' : ' °C';
+  chartPlot = { data, X, Y, value: seriesValue, B, color: thi ? T.thi : T.avg, label: v => `${thi ? 'THI ' : ''}${v.toFixed(1)}${unit}` };
+  showChartTip();
+}
+function nearestChartPoint(x){
+  let best = null, gap = 28;
+  chartPlot.data.forEach(d => {
+    const value = chartPlot.value(d);
+    if (!SCSTelemetry.finite(value)) return;
+    const dx = Math.abs(chartPlot.X(d.t) - x);
+    if (dx <= gap){ gap = dx; best = { t: d.t, value }; }
+  });
+  return best;
+}
+function wibClock(t){
+  const d = new Date(t + 7 * 3600000);
+  return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} WIB`;
+}
+function showChartTip(){
+  const tip = $('chartTip'), cursor = $('chartCursor'), dot = $('chartDot');
+  const point = chartPlot && chartPointerX !== null ? nearestChartPoint(chartPointerX) : null;
+  tip.hidden = cursor.hidden = dot.hidden = !point;
+  if (!point) return;
+  const c = $('chart'), ox = c.offsetLeft + c.clientLeft, oy = c.offsetTop + c.clientTop;
+  const x = chartPlot.X(point.t), y = chartPlot.Y(point.value);
+  tip.querySelector('b').textContent = chartPlot.label(point.value);
+  tip.querySelector('span').textContent = wibClock(point.t);
+  cursor.style.left = `${ox + x}px`; cursor.style.top = `${oy + 12}px`; cursor.style.height = `${chartPlot.B - 12}px`;
+  dot.style.left = `${ox + x}px`; dot.style.top = `${oy + y}px`; dot.style.color = chartPlot.color;
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = `${ox + Math.min(Math.max(x - w / 2, 4), c.clientWidth - w - 4)}px`;
+  tip.style.top = `${oy + (y - h - 14 >= 4 ? y - h - 14 : y + 14)}px`;
 }
 function drawTimeAxis(ctx, T, start, end, L, R, B){
   const wib = 7 * 3600000;
@@ -857,6 +889,15 @@ function drawTimeAxis(ctx, T, start, end, L, R, B){
   ctx.restore();
 }
 window.addEventListener('resize', drawChart);
+function trackChartPointer(e){
+  chartPointerX = e.clientX - $('chart').getBoundingClientRect().left - $('chart').clientLeft;
+  showChartTip();
+}
+function hideChartTip(){ chartPointerX = null; showChartTip(); }
+$('chart').addEventListener('pointermove', trackChartPointer);
+$('chart').addEventListener('pointerdown', trackChartPointer);
+$('chart').addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') hideChartTip(); });
+document.addEventListener('pointerdown', e => { if (e.target !== $('chart')) hideChartTip(); });
 function syncChartRange(){
   $('chartRangeTag').textContent = `${chartHours} JAM`;
   $('chartHint').textContent = `${chartHours} jam terakhir, waktu WIB. Celah pada garis berarti data tidak tersedia.`;

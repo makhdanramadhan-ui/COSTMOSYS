@@ -41,7 +41,7 @@ function setup(basis = 'temperature') {
     getComputedStyle: () => ({ getPropertyValue: value => value }),
     chartTheme: () => ({ grid: 'grid', txt: 'txt', empty: 'empty', threshold: 'threshold', thi: 'thi', avg: 'avg' }),
     fmtValue: value => T.finite(value) ? value.toFixed(1) : '—',
-    chartLogs: [], chartHours: 1, chartFloor: 0,
+    chartLogs: [], chartHours: 1, chartFloor: 0, chartPlot: null, chartPointerX: null,
     history: [0, 1].map(i => ({ t: Date.now() - 1000 + i * 500, s: view.s, h: view.h, thi: view.thi, avg: view.avg, humidityAvg: view.humidityAvg })) });
   vm.runInContext(source, context);
   return { $, wrappers, context, labels, dashes, seriesMoves,
@@ -193,4 +193,25 @@ test('chart window follows the chosen hours, merges device log rows and labels t
   ui.context.chartFloor = now - 60000;
   ui.draw();
   assert.equal(ui.seriesMoves.length, 2);
+});
+
+test('chart hover shows the nearest value with its WIB time and hides over gaps', () => {
+  const ui = setup();
+  const now = Date.now();
+  const t = now - 1800000;
+  ui.context.history = [];
+  ui.context.chartLogs = [{ t, avg: 29.64, humidityAvg: 65, thi: 80 }, { t: t + 30000, avg: 29.9, humidityAvg: 66, thi: 81 }];
+  ui.draw();
+  ui.context.chartPointerX = ui.context.chartPlot.X(t) + 2;
+  ui.context.showChartTip();
+  const wib = new Date(t + 7 * 3600000);
+  assert.equal(ui.$('chartTip').hidden, false);
+  assert.equal(ui.$('chartTip').querySelector('b').textContent, '29.6 °C');
+  assert.equal(ui.$('chartTip').querySelector('span').textContent,
+    `${String(wib.getUTCHours()).padStart(2, '0')}:${String(wib.getUTCMinutes()).padStart(2, '0')} WIB`);
+  ui.$('chartMetric').value = 'thi'; ui.draw();
+  assert.equal(ui.$('chartTip').querySelector('b').textContent, 'THI 80.0');
+  ui.context.chartPointerX = ui.context.chartPlot.X(now - 600000);
+  ui.context.showChartTip();
+  assert.equal(ui.$('chartTip').hidden, true);
 });

@@ -10,7 +10,7 @@
   <script>
   try { document.documentElement.dataset.theme = localStorage.getItem('scs_theme') === 'dark' ? 'dark' : 'light'; } catch {}
   </script>
-  <link rel="stylesheet" href="css/style.css?v=71" />
+  <link rel="stylesheet" href="css/style.css?v=72" />
 </head>
 <body>
 <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -178,7 +178,7 @@
       </section>
 
       <section class="grid insights-grid" data-page="dash" aria-label="Tren sensor">
-        <article class="card chart-card"><div class="card-head"><div><h2 id="chartTitle">Tren sensor</h2><p id="chartHint" class="hint">1 jam terakhir, waktu WIB. Celah pada garis berarti data tidak tersedia.</p></div><span id="chartRangeTag" class="subtle-tag">1 JAM</span></div><div class="chart-toolbar"><select id="chartMetric" aria-label="Jenis grafik"><option value="temperature">Suhu rata-rata (°C)</option><option value="humidity">Kelembapan rata-rata (%RH)</option><option value="thi">THI agregat</option></select><div class="input-wrap chart-range"><input id="chartHours" type="number" min="1" max="24" step="1" value="1" inputmode="numeric" aria-label="Rentang grafik dalam jam, 1 sampai 24"><span aria-hidden="true">jam terakhir</span><span class="chart-range-steps"><button id="btnChartHoursUp" type="button" aria-label="Tambah 1 jam"><svg class="icon"><use href="#i-chev-up"/></svg></button><button id="btnChartHoursDown" type="button" aria-label="Kurangi 1 jam"><svg class="icon"><use href="#i-chev-down"/></svg></button></span></div></div><div class="legend" id="legend"></div><div class="chart-frame"><canvas id="chart" height="220" role="img" aria-label="Grafik tren sensor 1 jam terakhir, waktu WIB. Nilai terbaru tersedia di kartu sensor."></canvas><div id="chartEmpty" class="chart-empty" role="status"><b>Belum ada data sensor</b><span>Grafik muncul setelah pembacaan diterima.</span></div></div><div class="chart-bottom"><button id="btnClearChart" class="btn small">Bersihkan grafik</button></div><div class="chart-explainer"><span id="thresholdKey" class="threshold-key" aria-hidden="true"></span><p>Garis putus-putus menandai threshold pada dasar kontrol yang tersimpan. Data yang hilang tidak dianggap nol.</p></div></article>
+        <article class="card chart-card"><div class="card-head"><div><h2 id="chartTitle">Tren sensor</h2><p id="chartHint" class="hint">1 jam terakhir, waktu WIB. Celah pada garis berarti data tidak tersedia.</p></div><span id="chartRangeTag" class="subtle-tag">1 JAM</span></div><div class="chart-toolbar"><select id="chartMetric" aria-label="Jenis grafik"><option value="temperature">Suhu rata-rata (°C)</option><option value="humidity">Kelembapan rata-rata (%RH)</option><option value="thi">THI agregat</option></select><div class="input-wrap chart-range"><input id="chartHours" type="number" min="1" max="24" step="1" value="1" inputmode="numeric" aria-label="Rentang grafik dalam jam, 1 sampai 24"><span aria-hidden="true">jam terakhir</span><span class="chart-range-steps"><button id="btnChartHoursUp" type="button" aria-label="Tambah 1 jam"><svg class="icon"><use href="#i-chev-up"/></svg></button><button id="btnChartHoursDown" type="button" aria-label="Kurangi 1 jam"><svg class="icon"><use href="#i-chev-down"/></svg></button></span></div></div><div class="legend" id="legend"></div><div class="chart-frame"><canvas id="chart" height="220" role="img" aria-label="Grafik tren sensor 1 jam terakhir, waktu WIB. Nilai terbaru tersedia di kartu sensor."></canvas><div id="chartCursor" class="chart-cursor" hidden></div><div id="chartDot" class="chart-dot" hidden></div><div id="chartTip" class="chart-tip" aria-hidden="true" hidden><b></b><span></span></div><div id="chartEmpty" class="chart-empty" role="status"><b>Belum ada data sensor</b><span>Grafik muncul setelah pembacaan diterima.</span></div></div><div class="chart-bottom"><button id="btnClearChart" class="btn small">Bersihkan grafik</button></div><div class="chart-explainer"><span id="thresholdKey" class="threshold-key" aria-hidden="true"></span><p>Garis putus-putus menandai threshold pada dasar kontrol yang tersimpan. Data yang hilang tidak dianggap nol.</p></div></article>
       </section>
 
       <section class="settings-section" data-page="dash" aria-label="Konfigurasi sprinkler">
@@ -404,7 +404,7 @@ window.addEventListener('error', function (e) {
 }, true);
 </script>
 <script type="module" src="js/firebase.js?v=48"></script>
-<script src="js/app.js?v=68"></script>
+<script src="js/app.js?v=69"></script>
 <script src="js/admin.js?v=47"></script>
 </body>
 </html>
