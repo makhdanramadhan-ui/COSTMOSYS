@@ -941,8 +941,9 @@
       const displayName = (typeof entry.name === 'string' && entry.name.trim()) ? entry.name.trim() : stallLabel;
       const dsIdeal = finite(entry.dsIdeal) ? entry.dsIdeal : (idx / Math.max(1, m - 1)) * 5;
       const dhtIdeal = finite(entry.dhtIdeal) ? entry.dhtIdeal : (idx / Math.max(1, m - 1)) * 3;
-      const ds = sensorStatus === 'ok' ? nearestSensor(s, dsIdeal, 'DS') : { value: null, index: null, label: null, exact: false };
-      const dht = sensorStatus === 'ok' ? nearestSensor(h, dhtIdeal, 'DHT') : { value: null, index: null, label: null, exact: false };
+      const useSensors = sensorStatus === 'ok' && entry.sensorMapped !== false;
+      const ds = useSensors ? nearestSensor(s, dsIdeal, 'DS') : { value: null, index: null, label: null, exact: false };
+      const dht = useSensors ? nearestSensor(h, dhtIdeal, 'DHT') : { value: null, index: null, label: null, exact: false };
       const thi = ds.value !== null && dht.value !== null ? r1(thiFn(ds.value, dht.value)) : null;
       const climateMode = ds.value !== null && dht.value !== null ? 'thi' : (ds.value !== null ? 'temp_only' : 'none');
 
@@ -991,6 +992,8 @@
         category = 'Data Lama';
       } else if (posture === 'unobserved') {
         category = 'Kurang Terlihat';
+      } else if (entry.sensorMapped === false) {
+        category = 'Tanpa pemetaan sensor';
       } else if (sensorStatus === 'waiting') {
         category = 'Menunggu sensor';
       } else if (sensorStatus === 'no_sensor_data') {

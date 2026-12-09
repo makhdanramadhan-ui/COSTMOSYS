@@ -895,17 +895,23 @@ test('computeCowStalls mirrors sensor mapping right-to-left and reports waiting 
 
   const namedRoster = [
     { id: 'S01', name: 'Lissa', label: 'Sapi 1', dsIdeal: 2.778, dhtIdeal: 1.667 },
-    { id: 'S08', name: 'Jenie', label: 'Sapi 8', dsIdeal: 1.111, dhtIdeal: 0.667 }
+    { id: 'S08', name: 'Jenie', label: 'Sapi 13', dsIdeal: 1.111, dhtIdeal: 0.667 },
+    { id: 'S11', label: 'Sapi 2', sensorMapped: false }
   ];
   const named = H.computeCowStalls({
     roster: namedRoster,
     herdView: withStalls,
     dayKey: todayWib,
+    liveStatus: { cameraConnected: true, stalls: { S08: 'standing', S11: 'lying' } },
     telemetry: { online: true, s: [24, 25, 26, 27, 28, 29], h: [60, 65, 70, 75] },
     nowMs: now
   });
   assert.equal(named.cows[0].displayName, 'Lissa');
   assert.equal(named.cows[0].stallLabel, 'Sapi 1');
   assert.equal(named.cows[1].displayName, 'Jenie');
-  assert.equal(named.cows[1].stallLabel, 'Sapi 8');
+  assert.equal(named.cows[1].stallLabel, 'Sapi 13');
+  assert.notEqual(named.cows[1].score, null);
+  assert.equal(named.cows[2].posture, 'lying');
+  assert.equal(named.cows[2].category, 'Tanpa pemetaan sensor');
+  assert.equal(named.cows[2].score, null);
 });

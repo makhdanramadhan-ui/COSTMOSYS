@@ -448,7 +448,7 @@ function renderCowStallDetail(cow, summary) {
   const titleWrap = document.createElement('div');
   titleWrap.className = 'cow-stall-detail-title';
   const h3 = document.createElement('h3');
-  h3.textContent = `Rincian ${cow.displayName} (${cow.stallLabel} · ${cow.id})`;
+  h3.textContent = `Rincian ${cow.displayName}${cow.displayName === cow.stallLabel ? '' : ` (${cow.stallLabel})`}`;
   const pill = document.createElement('span');
   pill.className = 'status-pill ' + (cow.tone === 'ringan' ? 'waspada' : cow.tone);
   pill.textContent = cow.score !== null ? `${cow.score}% · ${cow.category.toUpperCase()}` : cow.category.toUpperCase();
@@ -591,15 +591,20 @@ function renderCowStalls(state, dayKey){
     card.setAttribute('aria-pressed', String(isSelected));
     card.setAttribute('aria-controls', 'cowStallDetail');
     if (cow.flagged) card.dataset.flagged = 'true';
-    card.setAttribute('aria-label', `${cow.displayName} (${cow.stallLabel}, ${cow.id}), ${cow.score !== null ? cow.score + '%, ' : ''}${cow.category}, ${postureLabel(cow.posture)}${cow.flagged ? ', berbaring rendah' : ''}`);
+    const cowLabel = cow.displayName === cow.stallLabel ? cow.stallLabel : `${cow.displayName} (${cow.stallLabel})`;
+    card.setAttribute('aria-label', `${cowLabel}, ${cow.score !== null ? cow.score + '%, ' : ''}${cow.category}, ${postureLabel(cow.posture)}${cow.flagged ? ', berbaring rendah' : ''}`);
     if (isSelected) selectedCow = cow;
 
     const name = document.createElement('span');
     name.className = 'cow-stall-name';
     name.textContent = cow.displayName;
-    const sub = document.createElement('span');
-    sub.className = 'cow-stall-sub';
-    sub.textContent = `${cow.stallLabel} · ${cow.id}`;
+    card.append(name);
+    if (cow.displayName !== cow.stallLabel) {
+      const sub = document.createElement('span');
+      sub.className = 'cow-stall-sub';
+      sub.textContent = cow.stallLabel;
+      card.append(sub);
+    }
     const box = document.createElement('span');
     box.className = 'cow-stall-box';
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -616,7 +621,7 @@ function renderCowStalls(state, dayKey){
     const cat = document.createElement('span');
     cat.className = 'cow-stall-cat';
     cat.textContent = cow.category;
-    card.append(name, sub, box, score, cat);
+    card.append(box, score, cat);
     if (cow.posture === 'standing' || cow.posture === 'lying') {
       const pos = document.createElement('span');
       pos.className = 'cow-stall-posture';
