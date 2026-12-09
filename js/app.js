@@ -510,9 +510,7 @@ function renderCowStallDetail(cow, summary) {
   }
   const mapNote = document.createElement('p');
   mapNote.className = 'cow-stall-detail-note';
-  mapNote.textContent = cow.sensorMapped
-    ? 'Iklim lokal memakai pembacaan sensor terdekat dengan petak. Skor adalah indikator risiko stres panas, bukan diagnosis kesehatan.'
-    : 'Petak ini belum dihubungkan dengan sensor suhu dan kelembapan. Kamera tetap bisa membaca postur, tapi skor stres belum dihitung tanpa data iklim lokal.';
+  mapNote.textContent = 'Iklim lokal memakai rata-rata suhu dan kelembapan yang tersedia di area petak. Skor adalah indikator risiko stres panas, bukan diagnosis kesehatan.';
   detail.append(mapNote);
 }
 
@@ -521,9 +519,8 @@ function renderCowStalls(state, dayKey){
   if (!grid || !empty || !pill) return;
   grid.replaceChildren();
   const nowMs = window.SCSFirebase?.now() || Date.now();
-  const roster = typeof COW_ROSTER !== 'undefined' ? COW_ROSTER : undefined;
   const summary = SCSHerd.computeCowStalls({
-    roster,
+    roster: COW_ROSTER,
     herdView: state === 'fresh' || state === 'stale' ? herdView : null,
     dayKey,
     liveStatus: latestLiveCamStatus,

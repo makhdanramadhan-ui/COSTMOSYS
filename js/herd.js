@@ -772,50 +772,20 @@
     };
   }
 
-  const DEFAULT_ROSTER = [
-    { id: 'S01', label: 'Sapi 1', centroidX: 585, spatialOrder: 5 },
-    { id: 'S02', label: 'Sapi 2', centroidX: 385, spatialOrder: 7 },
-    { id: 'S03', label: 'Sapi 3', centroidX: 257.5, spatialOrder: 8 },
-    { id: 'S04', label: 'Sapi 4', centroidX: 220, spatialOrder: 9 },
-    { id: 'S05', label: 'Sapi 5', centroidX: 562.5, spatialOrder: 6 },
-    { id: 'S06', label: 'Sapi 6', centroidX: 765, spatialOrder: 4 },
-    { id: 'S07', label: 'Sapi 7', centroidX: 957.5, spatialOrder: 3 },
-    { id: 'S08', label: 'Sapi 8', centroidX: 1332.5, spatialOrder: 2 },
-    { id: 'S09', label: 'Sapi 9', centroidX: 1670, spatialOrder: 1 },
-    { id: 'S10', label: 'Sapi 10', centroidX: 1860, spatialOrder: 0 }
-  ].map((item, _idx, arr) => {
-    const pos = arr.length > 1 ? item.spatialOrder / (arr.length - 1) : 0;
-    return {
-      id: item.id,
-      label: item.label,
-      dsIdeal: pos * 5,
-      dhtIdeal: pos * 3
-    };
-  });
-
   function defaultThi(tempC, rhPct) {
     return (1.8 * tempC + 32) - (0.55 - 0.0055 * rhPct) * (1.8 * tempC - 26);
   }
 
-  function nearestSensor(values, idealIndex, prefix) {
-    if (!Array.isArray(values)) return { value: null, index: null, label: null, exact: false };
-    let bestIdx = null;
-    let bestDist = Infinity;
-    for (let k = 0; k < values.length; k++) {
-      if (!finite(values[k])) continue;
-      const dist = Math.abs(k - idealIndex);
-      if (dist < bestDist - 1e-9) {
-        bestDist = dist;
-        bestIdx = k;
+  function meanSensorRange(values, start, end) {
+    let sum = 0;
+    let count = 0;
+    for (let i = start; i < end; i++) {
+      if (finite(values[i])) {
+        sum += values[i];
+        count++;
       }
     }
-    if (bestIdx === null) return { value: null, index: null, label: null, exact: false };
-    return {
-      value: Math.round(values[bestIdx] * 10) / 10,
-      index: bestIdx,
-      label: `${prefix}${bestIdx + 1}`,
-      exact: Math.round(idealIndex) === bestIdx
-    };
+    return count ? r1(sum / count) : null;
   }
 
   function climatePointsFromThi(thi) {
@@ -843,10 +813,8 @@
     const sCnt = [0, 0, 0, 0, 0, 0];
     const hSum = [0, 0, 0, 0];
     const hCnt = [0, 0, 0, 0];
-    let matched = 0;
     for (const row of sensorLogs) {
       if (!row || !finite(row.t) || dayOf(row.t, 7) !== targetDay) continue;
-      matched++;
       if (Array.isArray(row.s)) {
         for (let i = 0; i < 6; i++) {
           if (finite(row.s[i])) { sSum[i] += row.s[i]; sCnt[i]++; }
@@ -858,15 +826,14 @@
         }
       }
     }
-    if (!matched) return null;
     const s = sSum.map((sum, i) => sCnt[i] > 0 ? Math.round((sum / sCnt[i]) * 10) / 10 : null);
     const h = hSum.map((sum, i) => hCnt[i] > 0 ? Math.round((sum / hCnt[i]) * 10) / 10 : null);
     if (!s.some(finite)) return null;
-    return { s, h, sampleCount: matched };
+    return { s, h };
   }
 
   function computeCowStalls({
-    roster = DEFAULT_ROSTER,
+    roster,
     herdView = null,
     dayKey = null,
     liveStatus = null,
@@ -874,35 +841,26 @@
     sensorLogs = null,
     nowMs = Date.now(),
     thiFn = defaultThi
-  } = {}) {
+  }) {
     const todayWib = dayOf(nowMs, 7);
     const targetDay = dayKey || herdView?.latest?.day || todayWib;
     const isStaleLatest = Boolean(herdView?.stale === true && herdView?.latest?.day === targetDay);
     const isHistoryDay = targetDay !== todayWib && !isStaleLatest;
-    const list = Array.isArray(roster) && roster.length ? roster : DEFAULT_ROSTER;
-    const m = list.length;
-
-    let s = [];
-    let h = [];
-    let sensorStatus = 'waiting';
-    if (!isHistoryDay) {
-      if (telemetry && telemetry.online) {
-        s = Array.isArray(telemetry.s) ? telemetry.s : [];
-        h = Array.isArray(telemetry.h) ? telemetry.h : [];
-        sensorStatus = s.some(finite) ? 'ok' : 'waiting';
-      } else {
-        sensorStatus = 'waiting';
-      }
-    } else {
-      const hist = resolveDaySensorChannels(sensorLogs, targetDay);
-      if (hist) {
-        s = hist.s;
-        h = hist.h;
-        sensorStatus = 'ok';
-      } else {
-        sensorStatus = 'no_sensor_data';
-      }
-    }
+    const channels = isHistoryDay
+      ? resolveDaySensorChannels(sensorLogs, targetDay)
+      : (telemetry?.online ? telemetry : null);
+    const s = Array.isArray(channels?.s) ? channels.s : [];
+    const h = Array.isArray(channels?.h) ? channels.h : [];
+    const climates = [0, 1].map(group => {
+      const tempC = meanSensorRange(s, group * 3, (group + 1) * 3);
+      const rhPct = meanSensorRange(h, group * 2, (group + 1) * 2);
+      const thi = tempC !== null && rhPct !== null ? r1(thiFn(tempC, rhPct)) : null;
+      const climateMode = thi !== null ? 'thi' : (tempC !== null ? 'temp_only' : 'none');
+      return { tempC, rhPct, thi, climateMode };
+    });
+    const sensorStatus = climates.some(({ tempC }) => tempC !== null)
+      ? 'ok'
+      : (isHistoryDay ? 'no_sensor_data' : 'waiting');
 
     const day = herdView?.days?.find(d => d.day === targetDay) || null;
     const lw = herdView?.latestWindow || null;
@@ -922,7 +880,7 @@
 
     const dayStalls = day?.stalls || {};
     const eligibleShares = [];
-    for (const entry of list) {
+    for (const entry of roster) {
       const st = dayStalls[entry.id];
       if (st && st.observedS >= STRESS_CONFIG.stallMinObservedS) {
         eligibleShares.push(st.lyingS / st.observedS);
@@ -935,17 +893,11 @@
       medianLyingShare = eligibleShares.length % 2 ? eligibleShares[mid] : (eligibleShares[mid - 1] + eligibleShares[mid]) / 2;
     }
 
-    const cows = list.map((entry, idx) => {
+    const cows = roster.map(entry => {
       const id = entry.id;
       const stallLabel = entry.label || `Sapi ${Number(id.slice(1))}`;
       const displayName = (typeof entry.name === 'string' && entry.name.trim()) ? entry.name.trim() : stallLabel;
-      const dsIdeal = finite(entry.dsIdeal) ? entry.dsIdeal : (idx / Math.max(1, m - 1)) * 5;
-      const dhtIdeal = finite(entry.dhtIdeal) ? entry.dhtIdeal : (idx / Math.max(1, m - 1)) * 3;
-      const useSensors = sensorStatus === 'ok' && entry.sensorMapped !== false;
-      const ds = useSensors ? nearestSensor(s, dsIdeal, 'DS') : { value: null, index: null, label: null, exact: false };
-      const dht = useSensors ? nearestSensor(h, dhtIdeal, 'DHT') : { value: null, index: null, label: null, exact: false };
-      const thi = ds.value !== null && dht.value !== null ? r1(thiFn(ds.value, dht.value)) : null;
-      const climateMode = ds.value !== null && dht.value !== null ? 'thi' : (ds.value !== null ? 'temp_only' : 'none');
+      const { tempC, rhPct, thi, climateMode } = climates[entry.climateGroup];
 
       let posture = 'unobserved';
       if (!hasFeed) posture = 'no_feed';
@@ -992,16 +944,10 @@
         category = 'Data Lama';
       } else if (posture === 'unobserved') {
         category = 'Kurang Terlihat';
-      } else if (entry.sensorMapped === false) {
-        category = 'Sensor lokal belum ditautkan';
-      } else if (sensorStatus === 'waiting') {
-        category = 'Menunggu sensor';
-      } else if (sensorStatus === 'no_sensor_data') {
-        category = 'Tanpa data sensor';
       } else if (climateMode === 'none') {
         category = isHistoryDay ? 'Tanpa data sensor' : 'Menunggu sensor';
       } else {
-        climatePts = Math.round((climateMode === 'thi' ? climatePointsFromThi(thi) : climatePointsFromTemp(ds.value)) * 10) / 10;
+        climatePts = r1(climateMode === 'thi' ? climatePointsFromThi(thi) : climatePointsFromTemp(tempC));
         posturePts = posture === 'standing' ? 30 : 6;
         score = Math.max(0, Math.min(100, Math.round(climatePts + posturePts)));
         const cat = stressCategory(score);
@@ -1014,18 +960,13 @@
         stallLabel,
         displayName,
         posture,
-        sensorMapped: entry.sensorMapped !== false,
         score,
         category,
         tone,
         climatePts,
         posturePts,
-        tempC: ds.value,
-        dsLabel: ds.label,
-        dsExact: ds.exact,
-        rhPct: dht.value,
-        dhtLabel: dht.label,
-        dhtExact: dht.exact,
+        tempC,
+        rhPct,
         thi,
         climateMode,
         observedS,
