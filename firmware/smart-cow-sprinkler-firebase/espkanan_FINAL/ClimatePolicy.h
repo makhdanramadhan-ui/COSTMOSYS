@@ -253,3 +253,30 @@ inline void formatLcdRows(float avgTemp, bool tempValid, float avgHumidity, bool
   snprintf(row0, 17, "%-16.16s", line0);
   snprintf(row1, 17, "%-16.16s", thiPart);
 }
+
+constexpr uint32_t LCD_AUTO_INTRO_MS = 10000;
+
+inline bool formatSprayLcd(CycleSource source, uint32_t elapsedMs, int32_t remainSec,
+                           char row0[17], char row1[17]) {
+  const char *top = "Sprinkler";
+  const char *bottom = "menyala";
+  char countdown[17];
+  if (source == CycleSource::Manual) {
+    bottom = "Menyemprot...";
+  } else if (source != CycleSource::Threshold && source != CycleSource::Schedule) {
+    return false;
+  } else if (elapsedMs < LCD_AUTO_INTRO_MS / 2) {
+    top = "Threshold";
+    bottom = "tercapai,";
+  } else if (elapsedMs < LCD_AUTO_INTRO_MS) {
+    top = "Menyalakan";
+    bottom = "sprinkler...";
+  } else if (remainSec >= 0) {
+    snprintf(countdown, sizeof(countdown), "%02ld:%02ld menit", long(remainSec / 60), long(remainSec % 60));
+    top = "Menyala selama";
+    bottom = countdown;
+  }
+  snprintf(row0, 17, "%-16.16s", top);
+  snprintf(row1, 17, "%-16.16s", bottom);
+  return true;
+}

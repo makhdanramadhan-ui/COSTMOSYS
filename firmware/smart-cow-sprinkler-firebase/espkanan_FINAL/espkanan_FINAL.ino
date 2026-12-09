@@ -114,6 +114,7 @@ struct Snapshot {
   CycleStored cycle;
   CycleSource cycleSource;
   int32_t cycleRemain;
+  uint32_t cycleElapsedMs;
   bool cycleClock;
 };
 struct RelayEvent {
@@ -238,7 +239,8 @@ void serviceLcd(const Snapshot &state) {
   if (apActive && ((now / 3000) % 2 == 1)) {
     snprintf(row0, 17, "%-16.16s", "Setup WiFi AP");
     snprintf(row1, 17, "%-16.16s", "192.168.4.1");
-  } else {
+  } else if (state.cycle.phase != uint8_t(CyclePhase::Spraying) ||
+             !formatSprayLcd(state.cycleSource, state.cycleElapsedMs, state.cycleRemain, row0, row1)) {
     formatLcdRows(
       state.avg, state.validCount > 0 && isfinite(state.avg),
       state.humidityAvg, state.humidityValidCount > 0 && isfinite(state.humidityAvg),
@@ -1306,6 +1308,7 @@ void loop() {
   applyLogic(state);
   state.cycle = cycleState.p; state.cycleSource = cycleState.source;
   state.cycleClock = cycleState.clockOk; state.cycleRemain = cycleRemainSec(cycleState, millis());
+  state.cycleElapsedMs = millis() - cycleState.startMs;
   state.relayOn = relayOn;
   xQueueOverwrite(snapshotQueue, &state);
   serviceLcd(state);

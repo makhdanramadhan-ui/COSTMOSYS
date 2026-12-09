@@ -51,5 +51,17 @@ int main() {
   cycleRestore(failedSave, true, false, empty, m);
   auto rejectSave = [](const CycleStored &) { return false; };
   assert(!cycleStep(failedSave, m, rejectSave).relayOn && failedSave.p.cyclesToday == 0);
+  char r0[17], r1[17];
+  assert(formatSprayLcd(CycleSource::Manual, 0, -1, r0, r1));
+  assert(!strcmp(r0, "Sprinkler       ") && !strcmp(r1, "Menyemprot...   "));
+  assert(formatSprayLcd(CycleSource::Threshold, 0, 300, r0, r1));
+  assert(!strcmp(r0, "Threshold       ") && !strcmp(r1, "tercapai,       "));
+  assert(formatSprayLcd(CycleSource::Schedule, 7000, 293, r0, r1));
+  assert(!strcmp(r0, "Menyalakan      ") && !strcmp(r1, "sprinkler...    "));
+  assert(formatSprayLcd(CycleSource::Threshold, 10000, 290, r0, r1));
+  assert(!strcmp(r0, "Menyala selama  ") && !strcmp(r1, "04:50 menit     "));
+  assert(formatSprayLcd(CycleSource::Threshold, 300000, 0, r0, r1) && !strcmp(r1, "00:00 menit     "));
+  assert(formatSprayLcd(CycleSource::Threshold, 20000, 7200, r0, r1) && !strcmp(r1, "120:00 menit    "));
+  assert(!formatSprayLcd(CycleSource::None, 0, 0, r0, r1));
   puts("cycle policy: all assertions passed, including midnight/reboot and failed persistence");
 }
