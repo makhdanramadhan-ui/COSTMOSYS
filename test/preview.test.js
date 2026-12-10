@@ -41,7 +41,7 @@ test('redesigned page has unique IDs and retains core control elements', () => {
   const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);
   assert.equal(ids.length, new Set(ids).size);
   for (const id of ['avgTemp', 'avgHumidity', 'thiValue', 'chartMetric', 'basisTemperature',
-    'basisThi', 'srcThreshold', 'srcSchedule', 'schedList', 'btnSaveCfg', 'btnSprayOn', 'btnSprayOff',
+    'basisThi', 'srcSchedule', 'schedList', 'btnSaveCfg', 'btnSprayOn', 'btnSprayOff',
     'greetingName', 'accountName', 'accountAvatar', 'menuBtn', 'sideClose']) {
     assert.ok(ids.includes(id), `missing control: ${id}`);
   }
@@ -153,15 +153,16 @@ test('current account has a read-only card above the account directory in the sa
   assert.match(admin, /syncCurrentAccount\(\);/);
 });
 
-test('settings keep three labelled control groups and a save action, with the chart outside the settings section', () => {
+test('settings keep two labelled control groups and a save action, with the chart outside the settings section', () => {
   const settings = html.slice(html.indexOf('<section class="settings-section"'), html.indexOf('<section class="page-heading" data-page="log"'));
   assert.ok(html.indexOf('id="chart"') < html.indexOf('<section class="settings-section"'));
   assert.doesNotMatch(settings, /id="chart"/);
-  assert.equal((settings.match(/class="control-section(?: protection-section)?"/g) || []).length, 3);
-  for (const id of ['basisTitle', 'sourceTitle', 'protectionTitle']) {
+  assert.equal((settings.match(/class="control-section(?: protection-section)?"/g) || []).length, 2);
+  for (const id of ['basisTitle', 'protectionTitle']) {
     assert.match(settings, new RegExp(`aria-labelledby="${id}"`));
     assert.match(settings, new RegExp(`<h\\d id="${id}"`));
   }
+  assert.doesNotMatch(settings, /id="srcThreshold"|id="sourceTitle"/);
   assert.match(settings, /class="control-actions"[\s\S]*id="btnSaveCfg"/);
 });
 

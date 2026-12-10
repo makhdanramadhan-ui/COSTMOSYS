@@ -24,11 +24,11 @@ constexpr uint32_t LOCAL_TIMEOUT_MS = 3000;
 constexpr uint32_t HUMIDITY_SAMPLE_MS = 3000;
 constexpr uint32_t HUMIDITY_LOCAL_TIMEOUT_MS = 7000;
 constexpr uint32_t SEND_MS = 2000;
-constexpr uint32_t ACK_WAIT_MS = 300;
-constexpr uint8_t MAX_ATTEMPTS = 4;
-constexpr uint8_t FAILS_BEFORE_SWEEP = 3;
+constexpr uint32_t ACK_WAIT_MS = 250;
+constexpr uint8_t MAX_ATTEMPTS = 3;
+constexpr uint8_t FAILS_BEFORE_SWEEP = 2;
 constexpr uint8_t SWEEP_ATTEMPTS = 2;
-constexpr uint32_t SWEEP_PAUSE_MS = 2000;
+constexpr uint32_t SWEEP_PAUSE_MS = 1000;
 
 constexpr uint32_t PACKET_MAGIC = 0x53435732;
 constexpr uint8_t PACKET_VERSION = 3;
@@ -118,7 +118,10 @@ void saveChannel(uint8_t ch) {
 
 bool setRadioChannel(uint8_t ch) {
   if (ch < MIN_CHANNEL || ch > MAX_CHANNEL) return false;
-  if (esp_wifi_set_channel(ch, WIFI_SECOND_CHAN_NONE) != ESP_OK) return false;
+  esp_wifi_set_promiscuous(true);
+  esp_err_t err = esp_wifi_set_channel(ch, WIFI_SECOND_CHAN_NONE);
+  esp_wifi_set_promiscuous(false);
+  if (err != ESP_OK) return false;
   currentChannel = ch;
   return true;
 }
@@ -229,7 +232,7 @@ void serviceSensors() {
 }
 
 void sendAttempt() {
-  pendingPacket.sampleAgeMs = millis() - pendingSampledAt;
+  pendingPacket.sampleAgeMs = pendingPacket.validMask ? (millis() - pendingSampledAt) : 0;
   for (int i = 0; i < 2; i++) {
     if (pendingPacket.humidityAgeMs[i] != UINT32_MAX)
       pendingPacket.humidityAgeMs[i] = millis() - pendingHumiditySampledAt[i];
@@ -315,7 +318,7 @@ void serviceRadio() {
       Serial.printf("ACK kanan ch=%u seq=%lu diterima\n", currentChannel, (unsigned long)ack.sequence);
     }
   }
-  if (awaitingAck && ackReceived && sendCbDone && sendCbOk) {
+  if (awaitingAck && ackReceived) {
     markDelivered();
     return;
   }
@@ -343,6 +346,7 @@ void setup() {
   Serial.begin(115200);
   Serial.println("COSTMOSYS ESP KIRI v3");
   WiFi.mode(WIFI_STA);
+  WiFi.disconnect(false, false);
   WiFi.setSleep(false);
   Serial.printf("MAC STA ESP KIRI: %s\n", WiFi.macAddress().c_str());
   bool allZero = true;

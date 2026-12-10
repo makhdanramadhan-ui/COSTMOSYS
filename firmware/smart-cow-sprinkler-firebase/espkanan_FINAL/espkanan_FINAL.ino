@@ -38,7 +38,7 @@ constexpr uint8_t LCD_SDA_PIN = 21;
 constexpr uint8_t LCD_SCL_PIN = 22;
 constexpr uint8_t LCD_COLS = 16;
 constexpr uint8_t LCD_ROWS = 2;
-constexpr uint32_t LCD_UPDATE_MS = 1000;
+constexpr uint32_t LCD_UPDATE_MS = 500;
 const uint8_t LCD_ADDRS[] = {0x27, 0x3F};
 constexpr uint32_t LEFT_TIMEOUT_MS = 10000;
 constexpr uint32_t LOCAL_TIMEOUT_MS = 3000;
@@ -179,6 +179,10 @@ WifiStore wifiStore = {};
 DNSServer dnsServer;
 WebServer webServer(80);
 volatile bool apActive = false;
+volatile bool wifiConnectingFlag = false;
+volatile bool fbConnectedFlag = false;
+volatile uint8_t fbFailStreak = 0;
+uint32_t manualOffNoticeUntil = 0;
 volatile uint8_t lastDisconnectReason = 0;
 bool portalConnecting = false;
 PortalConnectState portalState = PORTAL_IDLE;
@@ -212,6 +216,49 @@ uint32_t lastLcdUpdate = 0;
 char lastLcdRow0[17] = "";
 char lastLcdRow1[17] = "";
 
+enum LcdStage : uint8_t {
+  LCD_WAIT_WIFI = 0,
+  LCD_BOOT_WIFI_OK = 1,
+  LCD_BOOT_FB_WAIT = 2,
+  LCD_BOOT_FB_OK = 3,
+  LCD_BOOT_FB_FAIL = 4,
+  LCD_BOOT_LEFT_CHECK = 5,
+  LCD_BOOT_LEFT_OK = 6,
+  LCD_BOOT_LEFT_FAIL = 7,
+  LCD_NORMAL = 8
+};
+LcdStage lcdStage = LCD_WAIT_WIFI;
+uint32_t lcdStageAt = 0;
+uint32_t lcdPeriodicAt = 0;
+uint32_t lcdBannerUntil = 0;
+char lcdBannerRow0[17] = "";
+char lcdBannerRow1[17] = "";
+bool prevLeftOnlineLcd = false;
+bool prevFbConnectedLcd = false;
+
+void writeLcdRows(const char *r0, const char *r1) {
+  if (!lcdReady || !lcd) return;
+  char row0[17], row1[17];
+  snprintf(row0, 17, "%-16.16s", r0);
+  snprintf(row1, 17, "%-16.16s", r1);
+  if (strcmp(row0, lastLcdRow0) != 0) {
+    lcd->setCursor(0, 0);
+    lcd->print(row0);
+    strcpy(lastLcdRow0, row0);
+  }
+  if (strcmp(row1, lastLcdRow1) != 0) {
+    lcd->setCursor(0, 1);
+    lcd->print(row1);
+    strcpy(lastLcdRow1, row1);
+  }
+}
+
+void setLcdBanner(const char *r0, const char *r1, uint32_t durationMs, uint32_t now) {
+  snprintf(lcdBannerRow0, 17, "%-16.16s", r0);
+  snprintf(lcdBannerRow1, 17, "%-16.16s", r1);
+  lcdBannerUntil = now + durationMs;
+}
+
 void beginLcd() {
   Wire.begin(LCD_SDA_PIN, LCD_SCL_PIN);
   Wire.setTimeOut(50);
@@ -223,6 +270,7 @@ void beginLcd() {
       lcd->backlight();
       lcdReady = true;
       lastLcdUpdate = millis() - LCD_UPDATE_MS;
+      writeLcdRows("AP Pairing WiFi", "192.168.4.1");
       Serial.printf("LCD I2C terdeteksi di 0x%02X (%ux%u)\n", addr, LCD_COLS, LCD_ROWS);
       return;
     }
@@ -235,30 +283,152 @@ void serviceLcd(const Snapshot &state) {
   uint32_t now = millis();
   if (uint32_t(now - lastLcdUpdate) < LCD_UPDATE_MS) return;
   lastLcdUpdate = now;
-  char row0[17];
-  char row1[17];
-  if (apActive && ((now / 3000) % 2 == 1)) {
-    snprintf(row0, 17, "%-16.16s", "Setup WiFi AP");
-    snprintf(row1, 17, "%-16.16s", "192.168.4.1");
-  } else if (state.cycle.phase != uint8_t(CyclePhase::Spraying) ||
-             !formatSprayLcd(state.cycleSource, state.cycleElapsedMs, state.cycleRemain, row0, row1)) {
-    formatLcdRows(
-      state.avg, state.validCount > 0 && isfinite(state.avg),
-      state.humidityAvg, state.humidityValidCount > 0 && isfinite(state.humidityAvg),
-      state.thi, isfinite(state.thi),
-      row0, row1
-    );
+
+  char row0[17], row1[17];
+  if (state.relayOn &&
+      formatSprayLcd(state.cycleSource, state.useThi, state.cycleElapsedMs, state.cycleRemain, row0, row1)) {
+    writeLcdRows(row0, row1);
+    prevLeftOnlineLcd = state.leftOnline;
+    prevFbConnectedLcd = fbConnectedFlag;
+    return;
   }
-  if (strcmp(row0, lastLcdRow0) != 0) {
-    lcd->setCursor(0, 0);
-    lcd->print(row0);
-    strcpy(lastLcdRow0, row0);
+  if (manualOffNoticeUntil && int32_t(manualOffNoticeUntil - now) > 0) {
+    writeLcdRows("Sprinkler mati", "secara manual");
+    return;
   }
-  if (strcmp(row1, lastLcdRow1) != 0) {
-    lcd->setCursor(0, 1);
-    lcd->print(row1);
-    strcpy(lastLcdRow1, row1);
+  manualOffNoticeUntil = 0;
+
+  bool wifiOk = WiFi.status() == WL_CONNECTED;
+  bool fbOk = fbConnectedFlag;
+  if (!wifiOk) {
+    lcdStage = LCD_WAIT_WIFI;
+    lcdStageAt = now;
+    lcdBannerUntil = 0;
+    prevLeftOnlineLcd = state.leftOnline;
+    prevFbConnectedLcd = false;
+    if (wifiConnectingFlag) writeLcdRows("Mencoba konek", "WiFi...");
+    else writeLcdRows("AP Pairing WiFi", "192.168.4.1");
+    return;
   }
+
+  if (lcdStage == LCD_WAIT_WIFI) {
+    lcdStage = LCD_BOOT_WIFI_OK;
+    lcdStageAt = now;
+  }
+  if (lcdStage == LCD_BOOT_WIFI_OK) {
+    writeLcdRows("Berhasil konek", "WiFi");
+    if (uint32_t(now - lcdStageAt) >= 2000) {
+      lcdStage = LCD_BOOT_FB_WAIT;
+      lcdStageAt = now;
+    }
+    return;
+  }
+  if (lcdStage == LCD_BOOT_FB_WAIT) {
+    writeLcdRows("Konek ke", "Firebase...");
+    if (fbOk) {
+      lcdStage = LCD_BOOT_FB_OK;
+      lcdStageAt = now;
+    } else if (uint32_t(now - lcdStageAt) >= 10000) {
+      lcdStage = LCD_BOOT_FB_FAIL;
+      lcdStageAt = now;
+    }
+    return;
+  }
+  if (lcdStage == LCD_BOOT_FB_OK) {
+    writeLcdRows("Berhasil konek", "ke Firebase");
+    if (uint32_t(now - lcdStageAt) >= 2000) {
+      lcdStage = LCD_BOOT_LEFT_CHECK;
+      lcdStageAt = now;
+    }
+    return;
+  }
+  if (lcdStage == LCD_BOOT_FB_FAIL) {
+    writeLcdRows("Firebase belum", "terhubung");
+    if (uint32_t(now - lcdStageAt) >= 2000) {
+      lcdStage = LCD_BOOT_LEFT_CHECK;
+      lcdStageAt = now;
+    }
+    return;
+  }
+  if (lcdStage == LCD_BOOT_LEFT_CHECK) {
+    writeLcdRows("Cek koneksi", "ESPKiri...");
+    if (state.leftOnline) {
+      lcdStage = LCD_BOOT_LEFT_OK;
+      lcdStageAt = now;
+    } else if (uint32_t(now - lcdStageAt) >= 10000) {
+      lcdStage = LCD_BOOT_LEFT_FAIL;
+      lcdStageAt = now;
+    }
+    return;
+  }
+  if (lcdStage == LCD_BOOT_LEFT_OK) {
+    writeLcdRows("ESPKiri berhasil", "terhubung");
+    if (uint32_t(now - lcdStageAt) >= 2500) {
+      lcdStage = LCD_NORMAL;
+      lcdPeriodicAt = now;
+      prevLeftOnlineLcd = state.leftOnline;
+      prevFbConnectedLcd = fbOk;
+    }
+    return;
+  }
+  if (lcdStage == LCD_BOOT_LEFT_FAIL) {
+    writeLcdRows("ESPKiri belum", "terdeteksi");
+    if (uint32_t(now - lcdStageAt) >= 2500) {
+      lcdStage = LCD_NORMAL;
+      lcdPeriodicAt = now;
+      prevLeftOnlineLcd = state.leftOnline;
+      prevFbConnectedLcd = fbOk;
+    }
+    return;
+  }
+
+  if (!prevLeftOnlineLcd && state.leftOnline) {
+    setLcdBanner("ESPKiri berhasil", "terhubung", 2500, now);
+  } else if (!prevFbConnectedLcd && fbOk) {
+    setLcdBanner("Berhasil konek", "ke Firebase", 2500, now);
+  }
+  prevLeftOnlineLcd = state.leftOnline;
+  prevFbConnectedLcd = fbOk;
+
+  if (lcdBannerUntil && int32_t(lcdBannerUntil - now) > 0) {
+    writeLcdRows(lcdBannerRow0, lcdBannerRow1);
+    return;
+  }
+  lcdBannerUntil = 0;
+
+  if (!state.leftOnline || !fbOk) {
+    uint32_t elapsed = uint32_t(now - lcdPeriodicAt);
+    uint32_t alertDur = (!state.leftOnline && !fbOk) ? 8000 : 4000;
+    if (elapsed >= 10000) {
+      uint32_t inAlert = elapsed - 10000;
+      if (inAlert < alertDur) {
+        if (!state.leftOnline && !fbOk) {
+          if (inAlert < 2000) writeLcdRows("Cek koneksi", "ESPKiri...");
+          else if (inAlert < 4000) writeLcdRows("ESPKiri belum", "terdeteksi");
+          else if (inAlert < 6000) writeLcdRows("Konek ke", "Firebase...");
+          else writeLcdRows("Firebase belum", "terhubung");
+        } else if (!state.leftOnline) {
+          if (inAlert < 2000) writeLcdRows("Cek koneksi", "ESPKiri...");
+          else writeLcdRows("ESPKiri belum", "terdeteksi");
+        } else {
+          if (inAlert < 2000) writeLcdRows("Konek ke", "Firebase...");
+          else writeLcdRows("Firebase belum", "terhubung");
+        }
+        return;
+      }
+      lcdPeriodicAt = now;
+    }
+  } else {
+    lcdPeriodicAt = now;
+  }
+
+  formatLcdRows(
+    state.avg, state.validCount > 0 && isfinite(state.avg),
+    state.humidityAvg, state.humidityValidCount > 0 && isfinite(state.humidityAvg),
+    state.thi, isfinite(state.thi),
+    row0, row1
+  );
+  writeLcdRows(row0, row1);
 }
 
 ControlConfig defaultControl() {
@@ -342,7 +512,7 @@ void serviceRadio() {
   if (xQueueReceive(receiveQueue, &received, 0) != pdTRUE) return;
   const WirePacket &packet = received.packet;
   if ((packet.validMask & ~7U) || (packet.humidityValidMask & ~3U) ||
-      packet.sampleAgeMs > LOCAL_TIMEOUT_MS) return;
+      (packet.validMask && packet.sampleAgeMs > LOCAL_TIMEOUT_MS)) return;
   for (int i = 0; i < 3; i++)
     if ((packet.validMask & (1U << i)) && !usableTemperature(packet.temperature[i])) return;
   for (int i = 0; i < 2; i++)
@@ -383,6 +553,14 @@ void serviceRadio() {
     leftBootId = packet.bootId;
     leftSequence = packet.sequence;
     haveLeft = true;
+  }
+  if (!esp_now_is_peer_exist(pairedLeft)) {
+    esp_now_peer_info_t peer = {};
+    memcpy(peer.peer_addr, pairedLeft, 6);
+    peer.channel = 0;
+    peer.ifidx = WIFI_IF_STA;
+    peer.encrypt = false;
+    esp_now_add_peer(&peer);
   }
   WirePacket ack = {};
   ack.magic = PACKET_MAGIC;
@@ -548,6 +726,7 @@ void applyLogic(const Snapshot &state) {
   env.manualOffEdge = manualOffEdge; manualOffEdge = false;
   env.value = control.useThi ? state.thi : state.avg; env.threshold = control.threshold;
   CycleOut result = cycleStep(cycleState, env, saveCycle);
+  if (result.type && !strcmp(result.type, "manual_off")) manualOffNoticeUntil = millis() + 3000;
   if (result.relayOn != relayOn) setRelay(result.relayOn, result.type, result.reason, state.avg);
 }
 
@@ -570,8 +749,11 @@ bool fbWrite(const char *path, const String &payload, bool post = false) {
   if (code < 200 || code >= 300) {
     Serial.printf("Firebase %s gagal: %d\n", path, code);
     tls.stop();
+    if (++fbFailStreak >= 2) fbConnectedFlag = false;
     return false;
   }
+  fbFailStreak = 0;
+  fbConnectedFlag = true;
   return true;
 }
 
@@ -590,6 +772,10 @@ String fbGet(const char *path) {
   if (code != 200) {
     Serial.printf("Firebase GET %s gagal: %d\n", path, code);
     tls.stop();
+    if (++fbFailStreak >= 2) fbConnectedFlag = false;
+  } else {
+    fbFailStreak = 0;
+    fbConnectedFlag = true;
   }
   return body;
 }
@@ -1101,6 +1287,7 @@ void wifiTask(void *) {
     connectStart = millis();
   }
   for (;;) {
+    wifiConnectingFlag = connecting || portalConnecting;
     if (apActive) {
       dnsServer.processNextRequest();
       webServer.handleClient();
@@ -1210,6 +1397,8 @@ void firebaseTask(void *) {
   for (;;) {
     uint32_t now = millis();
     if (WiFi.status() != WL_CONNECTED) {
+      fbConnectedFlag = false;
+      fbFailStreak = 0;
       if (wasConnected) {
         tls.stop();
         wasConnected = false;

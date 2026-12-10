@@ -1374,11 +1374,10 @@ function syncButtons(){
   const locked = settingsLocked();
   const src = curAutoSrc();
   const isThresh = src === 'threshold';
-  $('srcThreshold').checked = isThresh;
+  $('basisTemperature').checked = isThresh && CFG.controlBasis === 'temperature';
+  $('basisThi').checked = isThresh && CFG.controlBasis === 'thi';
   $('srcSchedule').checked = !isThresh;
-  $('srcThreshold').disabled = $('srcSchedule').disabled = locked;
-  $('basisTemperature').checked=CFG.controlBasis==='temperature'; $('basisThi').checked=CFG.controlBasis==='thi';
-  $('basisTemperature').disabled=$('basisThi').disabled=locked;
+  $('basisTemperature').disabled = $('basisThi').disabled = $('srcSchedule').disabled = locked;
   ['inMaxCycles','inMaxDur','inCooldown'].forEach(id => { $(id).disabled = locked; });
   $('inThreshold').disabled = $('rangeThreshold').disabled = locked || !isThresh;
   $('btnSaveCfg').disabled = locked || !isThresh && !scheduleReady();
@@ -1392,12 +1391,12 @@ function syncButtons(){
   const thi=CFG.controlBasis==='thi';
   for(const id of ['inThreshold','rangeThreshold']){ $(id).min=thi ? 0 : -55; $(id).max=thi ? 120 : 125; $(id).value=CFG.threshold; }
   $('thresholdInputLabel').textContent=`Threshold semprot ${basisName(CFG)}${thi ? ' (indeks)' : ' (°C)'}`;
-  $('scheduleTitle').textContent=`Jendela jadwal ${basisName(CFG)} (maks 6×)`;
+  $('scheduleTitle').textContent='Jendela jadwal (maks 6×)';
   $('controlBasisHint').textContent = isThresh
-    ? `Profil ${basisName(CFG)} memakai ${thi ? 'suhu dan kelembapan' : 'suhu'} terbaru. Batas harian dipakai bersama kedua profil.`
-    : `Jadwal disimpan terpisah untuk profil ${basisName(CFG)}. Suhu dan THI tidak menentukan kapan jadwal menyala.`;
-  $('basisTemperatureHint').textContent = isThresh ? 'Minimal 1 DS terbaca' : 'Pilih jadwal profil Suhu';
-  $('basisThiHint').textContent = isThresh ? 'Minimal 1 DS + 1 DHT terbaca' : 'Pilih jadwal profil THI';
+    ? `Profil ${basisName(CFG)} berjalan sepanjang waktu memakai ${thi ? 'suhu dan kelembapan' : 'suhu'} terbaru. Batas harian dipakai bersama.`
+    : 'Sprinkler menyala sesuai jendela waktu WIB tanpa threshold suhu atau THI.';
+  $('basisTemperatureHint').textContent = 'Minimal 1 DS terbaca · sepanjang waktu';
+  $('basisThiHint').textContent = 'Minimal 1 DS + 1 DHT terbaca · sepanjang waktu';
   $('inMaxDur').value = CFG.maxDuration / 60; $('inCooldown').value = CFG.cooldown / 60; $('inMaxCycles').value = CFG.maxCyclesPerDay;
   $('protectionTitle').textContent = isThresh ? 'Threshold & proteksi' : 'Durasi & proteksi';
   $('threshGroup').style.display = isThresh ? '' : 'none';
@@ -1492,7 +1491,7 @@ function updateSchedHint(){
   const run = SCS.anyScheduleActive(now, slots);
   const nx = SCS.nextSchedule(now, slots);
   const daftar = slots.map((s) => SCS.formatIDSlot(s)).join(', ');
-  el.textContent = `${basisName(CFG)} · ${slots.length} jendela: ${daftar}. ` + (run ? 'Jendela sedang aktif.' : (nx ? `Berikutnya ${SCS.formatIDSlot(nx)}.` : ''));
+  el.textContent = `${slots.length} jendela: ${daftar}. ` + (run ? 'Jendela sedang aktif.' : (nx ? `Berikutnya ${SCS.formatIDSlot(nx)}.` : ''));
 }
 let fbTries = 0, authResolved=false, sessionWaitTimer=null;
 function sessionStatus(message, failed=false){
@@ -1675,10 +1674,9 @@ function readSettingsInputs(){
 $('rangeThreshold').oninput = e => { $('inThreshold').value = e.target.value; readSettingsInputs(); markSettingsDirty(); };
 $('inThreshold').oninput = e => { $('rangeThreshold').value = e.target.value; readSettingsInputs(); markSettingsDirty(); };
 for(const id of ['inMaxCycles','inMaxDur','inCooldown']) $(id).oninput=()=>{readSettingsInputs();markSettingsDirty();};
-function changeBasis(basis){ readSettingsInputs(); CFG=SCSControl.selectBasis(CFG,basis); markSettingsDirty(); syncButtons(); }
+function changeBasis(basis){ readSettingsInputs(); CFG=SCSControl.selectBasis(CFG,basis); CFG.autoSrc='threshold'; markSettingsDirty(); syncButtons(); }
 $('basisTemperature').onchange=()=>changeBasis('temperature');
 $('basisThi').onchange=()=>changeBasis('thi');
-$('srcThreshold').onchange = () => { readSettingsInputs(); CFG.autoSrc = 'threshold'; markSettingsDirty(); syncButtons(); };
 $('srcSchedule').onchange = () => { readSettingsInputs(); CFG.autoSrc = 'schedule'; markSettingsDirty(); syncButtons(); };
 $('btnSaveCfg').onclick = async ()=>{
   const fields = curAutoSrc() === 'threshold' ? ['inThreshold','inMaxDur','inCooldown','inMaxCycles'] : ['inMaxDur','inCooldown','inMaxCycles'];

@@ -254,27 +254,33 @@ inline void formatLcdRows(float avgTemp, bool tempValid, float avgHumidity, bool
   snprintf(row1, 17, "%-16.16s", thiPart);
 }
 
-constexpr uint32_t LCD_AUTO_INTRO_MS = 10000;
+constexpr uint32_t LCD_AUTO_INTRO_MS = 3000;
 
-inline bool formatSprayLcd(CycleSource source, uint32_t elapsedMs, int32_t remainSec,
+inline bool formatSprayLcd(CycleSource source, bool useThi, uint32_t elapsedMs, int32_t remainSec,
                            char row0[17], char row1[17]) {
-  const char *top = "Sprinkler";
-  const char *bottom = "menyala";
+  const char *top = "Sprinkler nyala";
+  const char *bottom = "manual...";
   char countdown[17];
   if (source == CycleSource::Manual) {
-    bottom = "Menyemprot...";
+    top = "Sprinkler nyala";
+    bottom = "manual...";
   } else if (source != CycleSource::Threshold && source != CycleSource::Schedule) {
     return false;
-  } else if (elapsedMs < LCD_AUTO_INTRO_MS / 2) {
-    top = source == CycleSource::Schedule ? "Jadwal" : "Threshold";
-    bottom = source == CycleSource::Schedule ? "aktif," : "tercapai,";
   } else if (elapsedMs < LCD_AUTO_INTRO_MS) {
-    top = "Menyalakan";
-    bottom = "sprinkler...";
+    if (source == CycleSource::Schedule) {
+      top = "Jadwal sprinkler";
+      bottom = "sudah tiba";
+    } else {
+      top = useThi ? "Threshold THI" : "Threshold Suhu";
+      bottom = "tercapai!";
+    }
   } else if (remainSec >= 0) {
     snprintf(countdown, sizeof(countdown), "%02ld:%02ld menit", long(remainSec / 60), long(remainSec % 60));
-    top = "Menyala selama";
+    top = "Sprinkler nyala";
     bottom = countdown;
+  } else {
+    top = "Sprinkler nyala";
+    bottom = "otomatis...";
   }
   snprintf(row0, 17, "%-16.16s", top);
   snprintf(row1, 17, "%-16.16s", bottom);

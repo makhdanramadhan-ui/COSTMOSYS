@@ -456,17 +456,18 @@ h1, h2, h3, h4 { text-wrap: balance; }
 .control-action-buttons #btnAutoSetupCancel { min-width: 140px; }
 .cycle-help { margin: 12px 0 0; font-size: 13px; line-height: 1.7; color: var(--muted); max-width: 70ch; }
 @container sprinkler-config (min-width: 680px) {
-  .control-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
-  .control-layout .src-card { min-height: 88px; }
-  .control-section + .control-section { padding-top: 0; border-top: 0; }
-  .protection-section { grid-column: 1 / -1; }
+  .control-layout { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .control-layout .basis-selector { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .control-layout .src-card { min-height: 80px; }
   .control-layout .protection-section { padding-top: 24px; border-top: 1px solid var(--line); }
   .control-values { grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); gap: 20px; }
   .control-values .form-grid label > span { min-height: 2.8em; }
 }
-@container sprinkler-config (min-width: 1000px) {
-  .control-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr); }
-  .control-layout .protection-section { grid-column: auto; border-top: 0; padding-top: 0; }
+@container sprinkler-config (min-width: 900px) {
+  .control-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); column-gap: 32px; }
+  .control-layout .basis-selector { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .control-layout .src-card { min-height: 68px; }
+  .control-layout .protection-section { padding-top: 0; border-top: 0; }
   .control-values { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .control-values #threshGroup label > span { min-height: 0; }
   .control-card #schedList { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -505,7 +506,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .threshold-key { flex: none; width: 22px; margin-top: 11px; border-top: 2px dashed var(--threshold-line); }
 .chart-explainer p { font-size: 13px; line-height: 1.7; margin: 0; max-width: 80ch; }
 .control-step { margin: 0 0 14px; font-size: 16px; font-weight: 700; }
-.auto-src { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.auto-src { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .src-card { display: flex; align-items: center; gap: 12px; border: 1px solid var(--line); background: var(--card); padding: 12px 14px; min-height: 64px; border-radius: 10px; cursor: pointer; min-width: 0; }
 .src-card:hover:not(:has(input:disabled)) { border-color: var(--muted); background: var(--card2); }
 .src-card input { width: 18px; height: 18px; margin: 0; flex: none; }
