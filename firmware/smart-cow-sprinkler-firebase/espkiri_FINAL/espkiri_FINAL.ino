@@ -1,5 +1,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
+#include <HTTPClient.h>
+#include <Update.h>
 #include <DHT.h>
 #include <Preferences.h>
 #include <esp_now.h>
@@ -34,6 +36,17 @@ constexpr uint32_t PACKET_MAGIC = 0x53435732;
 constexpr uint8_t PACKET_VERSION = 3;
 constexpr uint8_t PACKET_SAMPLE = 1;
 constexpr uint8_t PACKET_ACK = 2;
+constexpr uint8_t PACKET_OTA_CMD = 3;
+
+struct OtaCmdPacket {
+  uint32_t magic;
+  uint8_t version, type;
+  uint16_t seq;
+  char ssid[33];
+  char pass[65];
+  char url[128];
+};
+static_assert(sizeof(OtaCmdPacket) <= 250, "Paket OTA ESP-NOW harus <= 250 byte");
 
 struct WirePacket {
   uint32_t magic;
@@ -77,6 +90,7 @@ uint8_t sweepSteps = 0;
 uint32_t sweepPauseUntil = 0;
 WirePacket pendingPacket = {};
 QueueHandle_t ackQueue = nullptr;
+QueueHandle_t otaQueue = nullptr;
 
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
 void onReceive(const esp_now_recv_info_t *info, const uint8_t *data, int length);
@@ -161,12 +175,64 @@ void serviceHumidity() {
 }
 
 void receiveAck(const uint8_t *mac, const uint8_t *data, int length) {
-  if (length != sizeof(WirePacket) || memcmp(mac, RIGHT_MAC, 6) != 0) return;
+  if (memcmp(mac, RIGHT_MAC, 6) != 0) return;
+  if (length == sizeof(OtaCmdPacket)) {
+    OtaCmdPacket cmd;
+    memcpy(&cmd, data, sizeof(cmd));
+    if (cmd.magic == PACKET_MAGIC && cmd.version == PACKET_VERSION && cmd.type == PACKET_OTA_CMD) {
+      if (otaQueue) xQueueOverwrite(otaQueue, &cmd);
+      return;
+    }
+  }
+  if (length != sizeof(WirePacket)) return;
   WirePacket packet;
   memcpy(&packet, data, sizeof(packet));
   if (packet.magic != PACKET_MAGIC || packet.version != PACKET_VERSION ||
       packet.type != PACKET_ACK) return;
   xQueueOverwrite(ackQueue, &packet);
+}
+
+void runOtaUpdate(const OtaCmdPacket &cmd) {
+  Serial.printf("OTA ESP KIRI dimulai: %s\n", cmd.url);
+  esp_now_deinit();
+  WiFi.disconnect(false, false);
+  WiFi.begin(cmd.ssid, cmd.pass);
+  uint32_t start = millis();
+  while (WiFi.status() != WL_CONNECTED && uint32_t(millis() - start) < 20000) {
+    delay(200);
+  }
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("OTA gagal: Wi-Fi tidak tersambung; restart ke ESP-NOW.");
+    delay(300);
+    ESP.restart();
+  }
+  HTTPClient http;
+  http.setConnectTimeout(10000);
+  http.setTimeout(20000);
+  if (http.begin(cmd.url)) {
+    int code = http.GET();
+    if (code == 200) {
+      int len = http.getSize();
+      if (Update.begin(len > 0 ? size_t(len) : UPDATE_SIZE_UNKNOWN)) {
+        WiFiClient *stream = http.getStreamPtr();
+        size_t written = Update.writeStream(*stream);
+        if (written > 0 && Update.end(true)) {
+          Serial.printf("OTA ESP KIRI sukses (%u byte); restart...\n", unsigned(written));
+          http.end();
+          delay(400);
+          ESP.restart();
+        } else {
+          Update.printError(Serial);
+        }
+      }
+    } else {
+      Serial.printf("OTA HTTP gagal: %d\n", code);
+    }
+    http.end();
+  }
+  Serial.println("OTA gagal; restart kembali ke mode ESP-NOW.");
+  delay(400);
+  ESP.restart();
 }
 
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
@@ -355,7 +421,8 @@ void setup() {
   uint8_t startChannel = loadChannel();
   if (!setRadioChannel(startChannel)) stopWithError("Gagal mengatur kanal radio.");
   ackQueue = xQueueCreate(1, sizeof(WirePacket));
-  if (!ackQueue || esp_now_init() != ESP_OK) stopWithError("Gagal memulai queue / ESP-NOW.");
+  otaQueue = xQueueCreate(1, sizeof(OtaCmdPacket));
+  if (!ackQueue || !otaQueue || esp_now_init() != ESP_OK) stopWithError("Gagal memulai queue / ESP-NOW.");
   esp_now_register_recv_cb(onReceive);
   esp_now_register_send_cb(onSent);
   esp_now_peer_info_t peer = {};
@@ -372,6 +439,10 @@ void setup() {
 }
 
 void loop() {
+  OtaCmdPacket otaCmd;
+  if (otaQueue && xQueueReceive(otaQueue, &otaCmd, 0) == pdTRUE) {
+    runOtaUpdate(otaCmd);
+  }
   serviceRadio();
   serviceSensors();
   serviceHumidity();

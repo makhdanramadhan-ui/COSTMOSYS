@@ -18,12 +18,14 @@
 #include <Preferences.h>
 #include <WebServer.h>
 #include <DNSServer.h>
+#include <Update.h>
 #include "ClimatePolicy.h"
 
 #define WIFI_SSID "GANTI_WIFI_SSID"
 #define WIFI_PASSWORD "GANTI_WIFI_PASSWORD"
 #define AP_SSID "COSTMOSYS-ESP-Kanan"
 #define AP_PASSWORD "GANTI_AP_PASSWORD"
+#define OTA_PASSWORD "GANTI_OTA_PASSWORD"
 #define DATABASE_URL "https://smartcow-de25f-default-rtdb.asia-southeast1.firebasedatabase.app"
 #define DATABASE_SECRET "GANTI_DATABASE_SECRET"
 #define DEVICE_ID "cow-sprinkler-01"
@@ -64,6 +66,16 @@ constexpr uint32_t PACKET_MAGIC = 0x53435732;
 constexpr uint8_t PACKET_VERSION = 3;
 constexpr uint8_t PACKET_SAMPLE = 1;
 constexpr uint8_t PACKET_ACK = 2;
+constexpr uint8_t PACKET_OTA_CMD = 3;
+struct OtaCmdPacket {
+  uint32_t magic;
+  uint8_t version, type;
+  uint16_t seq;
+  char ssid[33];
+  char pass[65];
+  char url[128];
+};
+static_assert(sizeof(OtaCmdPacket) <= 250, "Paket OTA ESP-NOW harus <= 250 byte");
 struct WirePacket {
   uint32_t magic;
   uint8_t version, type, validMask, humidityValidMask;
@@ -179,6 +191,14 @@ WifiStore wifiStore = {};
 DNSServer dnsServer;
 WebServer webServer(80);
 volatile bool apActive = false;
+volatile bool webServerStarted = false;
+volatile bool otaInProgress = false;
+bool otaAuthorized = false;
+bool otaOk = false;
+volatile bool otaLeftPending = false;
+volatile bool otaLeftSent = false;
+uint16_t otaLeftSeq = 0;
+OtaCmdPacket otaLeftCmd = {};
 volatile bool wifiConnectingFlag = false;
 volatile bool fbConnectedFlag = false;
 volatile uint8_t fbFailStreak = 0;
@@ -238,6 +258,10 @@ bool prevFbConnectedLcd = false;
 
 void writeLcdRows(const char *r0, const char *r1) {
   if (!lcdReady || !lcd) return;
+  if (otaInProgress) {
+    writeLcdRows("OTA Update...", "Jangan matikan!");
+    return;
+  }
   char row0[17], row1[17];
   snprintf(row0, 17, "%-16.16s", r0);
   snprintf(row1, 17, "%-16.16s", r1);
@@ -284,6 +308,10 @@ void serviceLcd(const Snapshot &state) {
   if (uint32_t(now - lastLcdUpdate) < LCD_UPDATE_MS) return;
   lastLcdUpdate = now;
 
+  if (otaInProgress) {
+    writeLcdRows("OTA Update...", "Jangan matikan!");
+    return;
+  }
   char row0[17], row1[17];
   if (state.relayOn &&
       formatSprayLcd(state.cycleSource, state.useThi, state.cycleElapsedMs, state.cycleRemain, row0, row1)) {
@@ -569,6 +597,14 @@ void serviceRadio() {
   ack.bootId = packet.bootId;
   ack.sequence = packet.sequence;
   esp_now_send(pairedLeft, reinterpret_cast<const uint8_t *>(&ack), sizeof(ack));
+  if (otaLeftPending) {
+    OtaCmdPacket cmd = otaLeftCmd;
+    if (esp_now_send(pairedLeft, reinterpret_cast<const uint8_t *>(&cmd), sizeof(cmd)) == ESP_OK) {
+      otaLeftPending = false;
+      otaLeftSent = true;
+      Serial.printf("Perintah OTA dikirim ke ESP kiri: %s\n", cmd.url);
+    }
+  }
 }
 
 void beginConversion() {
@@ -1100,6 +1136,10 @@ void handleStatus() {
   doc["failReason"] = portalFailReason;
   doc["newIp"] = portalNewIp;
   doc["newChannel"] = portalNewChannel;
+  doc["fw"] = FW_VERSION;
+  doc["leftOnline"] = haveLeft && (addAge(leftSampleAge, millis() - leftReceivedAt) < LEFT_TIMEOUT_MS);
+  doc["otaLeftPending"] = bool(otaLeftPending);
+  doc["otaLeftSent"] = bool(otaLeftSent);
   String out;
   serializeJson(doc, out);
   webServer.send(200, "application/json", out);
@@ -1226,7 +1266,103 @@ void handleForgetPost() {
   webServer.send(200, "application/json", removed ? "{\"ok\":true}" : "{\"ok\":false}");
 }
 
+bool checkOtaAuth() {
+  if (!strlen(OTA_PASSWORD) || strcmp(OTA_PASSWORD, "GANTI_OTA_PASSWORD") == 0) return false;
+  return webServer.hasHeader("X-OTA-Token") && webServer.header("X-OTA-Token") == OTA_PASSWORD;
+}
+
+void handleOtaUpload() {
+  HTTPUpload &upload = webServer.upload();
+  if (upload.status == UPLOAD_FILE_START) {
+    otaAuthorized = checkOtaAuth();
+    otaOk = false;
+    if (!otaAuthorized) return;
+    otaInProgress = true;
+    relayOn = false;
+    digitalWrite(SSR_PIN, SSR_ACTIVE_HIGH ? LOW : HIGH);
+    writeLcdRows("OTA Update...", "Jangan matikan!");
+    Serial.printf("OTA mulai: %s\n", upload.filename.c_str());
+    if (!Update.begin(UPDATE_SIZE_UNKNOWN)) {
+      Update.printError(Serial);
+      otaInProgress = false;
+    }
+  } else if (upload.status == UPLOAD_FILE_WRITE) {
+    if (otaAuthorized && otaInProgress) {
+      if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
+        Update.printError(Serial);
+        otaInProgress = false;
+      }
+    }
+  } else if (upload.status == UPLOAD_FILE_END) {
+    if (otaAuthorized && otaInProgress) {
+      otaOk = Update.end(true);
+      if (!otaOk) Update.printError(Serial);
+      else Serial.printf("OTA selesai: %u byte\n", upload.totalSize);
+    }
+  } else if (upload.status == UPLOAD_FILE_ABORTED) {
+    if (otaInProgress) Update.abort();
+    otaInProgress = false;
+    otaOk = false;
+  }
+}
+
+void handleOtaFinish() {
+  if (!otaAuthorized) {
+    webServer.send(401, "application/json", "{\"error\":\"unauthorized\"}");
+    return;
+  }
+  if (otaOk) {
+    webServer.send(200, "application/json", "{\"ok\":true,\"restarting\":true}");
+    delay(400);
+    ESP.restart();
+    return;
+  }
+  otaInProgress = false;
+  webServer.send(500, "application/json", "{\"error\":\"ota_failed\"}");
+}
+
+void handleOtaLeftPost() {
+  if (!checkOtaAuth()) {
+    webServer.send(401, "application/json", "{\"error\":\"unauthorized\"}");
+    return;
+  }
+  JsonDocument doc;
+  if (!webServer.hasArg("plain") || deserializeJson(doc, webServer.arg("plain")) || !doc.is<JsonObject>()) {
+    webServer.send(400, "application/json", "{\"error\":\"bad_request\"}");
+    return;
+  }
+  const char *url = doc["url"] | "";
+  const char *ssid = doc["ssid"] | "";
+  const char *pass = doc["pass"] | "";
+  if (!strlen(url) || strncmp(url, "http://", 7) != 0 || strlen(url) >= sizeof(otaLeftCmd.url)) {
+    webServer.send(400, "application/json", "{\"error\":\"invalid_url\"}");
+    return;
+  }
+  if (!strlen(ssid)) {
+    if (wifiStore.count > 0 && wifiStore.list[0].ssid[0]) {
+      ssid = wifiStore.list[0].ssid;
+      pass = wifiStore.list[0].pass;
+    } else {
+      webServer.send(400, "application/json", "{\"error\":\"missing_wifi_cred\"}");
+      return;
+    }
+  }
+  otaLeftCmd = {};
+  otaLeftCmd.magic = PACKET_MAGIC;
+  otaLeftCmd.version = PACKET_VERSION;
+  otaLeftCmd.type = PACKET_OTA_CMD;
+  otaLeftCmd.seq = ++otaLeftSeq;
+  strlcpy(otaLeftCmd.ssid, ssid, sizeof(otaLeftCmd.ssid));
+  strlcpy(otaLeftCmd.pass, pass, sizeof(otaLeftCmd.pass));
+  strlcpy(otaLeftCmd.url, url, sizeof(otaLeftCmd.url));
+  otaLeftSent = false;
+  otaLeftPending = true;
+  webServer.send(200, "application/json", "{\"queued\":true}");
+}
+
 void setupPortalRoutes() {
+  const char *headerKeys[] = {"X-OTA-Token"};
+  webServer.collectHeaders(headerKeys, 1);
   webServer.on("/", HTTP_GET, handleRoot);
   webServer.on("/generate_204", HTTP_GET, handleRedirect);
   webServer.on("/hotspot-detect.html", HTTP_GET, handleRedirect);
@@ -1236,6 +1372,8 @@ void setupPortalRoutes() {
   webServer.on("/api/scan", HTTP_POST, handleScanPost);
   webServer.on("/api/connect", HTTP_POST, handleConnectPost);
   webServer.on("/api/forget", HTTP_POST, handleForgetPost);
+  webServer.on("/api/ota", HTTP_POST, handleOtaFinish, handleOtaUpload);
+  webServer.on("/api/ota-left", HTTP_POST, handleOtaLeftPost);
   webServer.onNotFound(handleRedirect);
 }
 
@@ -1254,7 +1392,10 @@ void startAp() {
   }
   WiFi.softAP(AP_SSID, AP_PASSWORD, apChannel);
   dnsServer.start(DNS_PORT, "*", WiFi.softAPIP());
-  webServer.begin();
+  if (!webServerStarted) {
+    webServer.begin();
+    webServerStarted = true;
+  }
   apActive = true;
   Serial.printf("AP aktif: %s (%s) kanal %u\n", AP_SSID, WiFi.softAPIP().toString().c_str(), apChannel);
 }
@@ -1262,10 +1403,9 @@ void startAp() {
 void stopAp() {
   if (!apActive) return;
   dnsServer.stop();
-  webServer.stop();
   WiFi.softAPdisconnect(true);
   apActive = false;
-  Serial.println("AP dimatikan; Wi-Fi STA terhubung.");
+  Serial.println("AP dimatikan; Wi-Fi STA terhubung (HTTP OTA tetap aktif di LAN).");
 }
 
 void wifiTask(void *) {
@@ -1290,6 +1430,8 @@ void wifiTask(void *) {
     wifiConnectingFlag = connecting || portalConnecting;
     if (apActive) {
       dnsServer.processNextRequest();
+    }
+    if (webServerStarted && (apActive || WiFi.status() == WL_CONNECTED)) {
       webServer.handleClient();
     }
     uint32_t now = millis();
