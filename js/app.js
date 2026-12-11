@@ -836,10 +836,17 @@ function drawChart(){
     if (SCSTelemetry.finite(v)){ mn = Math.min(mn, v); mx = Math.max(mx, v); }
   });
   if (rh){ mn = 0; mx = 100; }
-  else if (showThreshold){ mn = Math.min(mn, threshold-2)-0.3; mx = Math.max(mx, threshold+2)+0.3; }
   else {
-    if (mx < mn){ mn=thi ? 60 : 20; mx=thi ? 100 : 40; }
-    mn-=0.3; mx+=0.3;
+    if (mx < mn){ mn = thi ? 60 : 20; mx = thi ? 100 : 40; }
+    if (showThreshold){ mn = Math.min(mn, threshold - 2); mx = Math.max(mx, threshold + 2); }
+    const minSpan = thi ? 10 : 6;
+    const pad = thi ? 1 : 0.5;
+    mn -= pad; mx += pad;
+    if (mx - mn < minSpan){
+      const mid = (mn + mx) / 2;
+      mn = mid - minSpan / 2;
+      mx = mid + minSpan / 2;
+    }
   }
   const L = 44, R = W - 12, B = H - 34;
   const X = t => L + (t - start) / Math.max(1, end - start) * (R - L);

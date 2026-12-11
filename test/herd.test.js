@@ -346,7 +346,7 @@ test('formatCsvDurationMin formats rounded minutes as hours and minutes or empty
   assert.equal(H.formatCsvDurationMin(undefined), '');
 });
 
-test('toCsv writes UTF-8 BOM, semicolon delimiter, duration text, decimal commas for counts/pct, and empty legacy/empty blocks', () => {
+test('toCsv writes UTF-8 BOM, comma delimiter, duration text, decimal dots for counts/pct, and empty legacy/empty blocks', () => {
   const rows = H.summarizeBlocks({
     '2026-12-03': {
       oldWin: seg({ windowStartTs: Date.parse('2026-12-03T07:00:00+07:00'), windowEndTs: Date.parse('2026-12-03T07:02:00+07:00'), startLocal: '2026-12-03T07:00:00.000+07:00', ts: 1000 }),
@@ -368,29 +368,29 @@ test('toCsv writes UTF-8 BOM, semicolon delimiter, duration text, decimal commas
   assert.equal(csv.startsWith('\uFEFF'), true);
   const lines = csv.slice(1).trimEnd().split('\r\n');
   assert.equal(lines.length, 5);
-  assert.equal(lines[0], H.CSV_HEADERS.join(';'));
-  assert.equal(lines[1], '2026-12-03;00:00-06:00;0 menit;;;;;;;;;;;;;');
-  const b1 = lines[2].split(';');
+  assert.equal(lines[0], H.CSV_HEADERS.join(','));
+  assert.equal(lines[1], '2026-12-03,00:00-06:00,0 menit,,,,,,,,,,,,,');
+  const b1 = lines[2].split(',');
   assert.equal(b1.length, 16);
-  assert.equal(b1[2], '1 menit'); // 30s -> 0.5 -> 1 menit
-  assert.equal(b1[3], '0,1'); // 30 / 21600 * 100 = 0.138 -> 0,1
-  assert.equal(b1[4], ''); // old record without counts -> empty
-  assert.equal(b1[10], '1 menit'); // zoneStandingMin 0.5 -> 1 menit
-  assert.equal(b1[13], ''); // personMax empty
-  assert.equal(b1[14], ''); // personMinutes empty
-  const b2 = lines[3].split(';');
+  assert.equal(b1[2], '1 menit');
+  assert.equal(b1[3], '0.1');
+  assert.equal(b1[4], '');
+  assert.equal(b1[10], '1 menit');
+  assert.equal(b1[13], '');
+  assert.equal(b1[14], '');
+  const b2 = lines[3].split(',');
   assert.equal(b2[2], '45 menit');
-  assert.equal(b2[3], '12,5'); // 2700 / 21600 * 100
-  assert.equal(b2[4], '3,44');
-  assert.equal(b2[5], '2,67');
-  assert.equal(b2[6], '2 jam 35 menit'); // 9300s = 155m
-  assert.equal(b2[7], '2 jam 0 menit'); // 7200s = 120m
+  assert.equal(b2[3], '12.5');
+  assert.equal(b2[4], '3.44');
+  assert.equal(b2[5], '2.67');
+  assert.equal(b2[6], '2 jam 35 menit');
+  assert.equal(b2[7], '2 jam 0 menit');
   assert.equal(b2[10], '45 menit');
   assert.equal(b2[11], '0 menit');
   assert.equal(b2[13], '2');
-  assert.equal(b2[14], '1 menit'); // 30s = 0.5m -> 1 menit
-  assert.equal(b2[15], '0,25');
-  assert.equal(H.csvCell('a;b"c\nd'), '"a;b""c\nd"');
+  assert.equal(b2[14], '1 menit');
+  assert.equal(b2[15], '0.25');
+  assert.equal(H.csvCell('a,b"c\nd'), '"a,b""c\nd"');
 });
 
 test('STRESS_CONFIG exposes provisional constants aligned to 6-day Firebase window', () => {

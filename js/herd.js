@@ -492,7 +492,7 @@
 
   function formatCsvNum(value, decimals = 1) {
     if (!finite(value)) return '';
-    return value.toFixed(decimals).replace('.', ',');
+    return value.toFixed(decimals);
   }
 
   function formatCsvDurationMin(minutes) {
@@ -506,12 +506,12 @@
 
   function csvCell(raw) {
     const text = raw === null || raw === undefined ? '' : String(raw);
-    if (/[;"\r\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
+    if (/[,"\r\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
     return text;
   }
 
   function toCsv(rows) {
-    const lines = [CSV_HEADERS.map(csvCell).join(';')];
+    const lines = [CSV_HEADERS.map(csvCell).join(',')];
     for (const row of rows || []) {
       const cells = [
         row.day,
@@ -531,7 +531,7 @@
         formatCsvDurationMin(row.personMinutes),
         formatCsvNum(row.avgPerson, 2)
       ];
-      lines.push(cells.map(csvCell).join(';'));
+      lines.push(cells.map(csvCell).join(','));
     }
     return '\uFEFF' + lines.join('\r\n') + '\r\n';
   }
