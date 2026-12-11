@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const PAGE_TITLES = { dash:'Overview', log:'Riwayat sensor', event:'Aktivitas sprinkler', herd:'Aktivitas Sapi', admin:'Dashboard Admin' };
+const PAGE_TITLES = { dash:'Overview', log:'Riwayat sensor', event:'Aktivitas sprinkler', herd:'Aktivitas Sapi', admin:'Dashboard Admin', ota:'Upload Firmware OTA' };
 
 let temps = Array(6).fill(null);
 let humidities = Array(4).fill(null);
@@ -1650,7 +1650,7 @@ function fbConnect(){
       sprinklerOn=false;
       localStorage.removeItem('scs_logs');localStorage.removeItem('scs_events');localStorage.removeItem('scs_hist');
       renderLogs();renderEvents();refreshTelemetry();drawChart();
-      applyAccessView();window.SCSAdmin?.sync();
+      applyAccessView();window.SCSAdmin?.sync();window.SCSOta?.sync(selectedPage==='ota');
     },
     onStatus: (msg, kind)=>{ setFbStatus(msg, kind); setConn(kind); },
     onTransport: (online)=>{ transportConnected=online; syncButtons(); refreshTelemetry(); },
@@ -1828,16 +1828,16 @@ function closeSide(){ const wasOpen=$('sidebar').classList.contains('open'); set
 let selectedPage='dash';
 function applyAccessView(){
   const loading=!authResolved,monitor=hasAccess('monitor'),admin=hasAccess('admin');
-  $('adminNav').hidden=$('profileAdmin').hidden=!admin;
+  $('adminNav').hidden=$('profileAdmin').hidden=$('otaNav').hidden=!admin;
   $('profileRole').textContent=admin?'Admin':accessState?.enabled?'User':'Akses belum aktif';
   document.querySelectorAll('[data-permission]').forEach(n=>{n.hidden=!loading&&!hasAccess(n.dataset.permission);});
-  document.querySelectorAll('.side-link').forEach(n=>{if(n.dataset.page!=='admin')n.hidden=!loading&&n.dataset.page!=='dash'&&!monitor;});
+  document.querySelectorAll('.side-link').forEach(n=>{if(n.dataset.page!=='admin'&&n.dataset.page!=='ota')n.hidden=!loading&&n.dataset.page!=='dash'&&!monitor;});
   $('accessNotice').textContent=accessState?.enabled?'Akun ini belum memiliki izin Kandang A. Hubungi Admin.':'Akses Kandang A belum aktif. Hubungi Admin untuk mendapatkan izin.';
-  if(!loading&&(selectedPage==='admin'&&!admin || ['log','event','herd'].includes(selectedPage)&&!monitor))selectedPage='dash';
+  if(!loading&&((selectedPage==='admin'||selectedPage==='ota')&&!admin || ['log','event','herd'].includes(selectedPage)&&!monitor))selectedPage='dash';
   document.querySelectorAll('main.container > section').forEach(n=>{
     let permitted=true;
     if(n.id==='accessNotice')permitted=!loading&&!monitor;
-    else if(n.dataset.page==='admin')permitted=admin;
+    else if(n.dataset.page==='admin'||n.dataset.page==='ota')permitted=admin;
     else if(n.matches('.summary-grid,.command-grid,.insights-grid,.cond-section,.live-cam-section,.settings-section') || ['log','event','herd'].includes(n.dataset.page))permitted=loading||monitor;
     n.hidden=!permitted || (!!n.dataset.page&&n.dataset.page!==selectedPage);
     n.style.display=n.hidden?'none':'';
@@ -1849,8 +1849,8 @@ function applyAccessView(){
   liveCamController?.sync();
 }
 function showPage(p){
-  if (!['log','event','herd','admin'].includes(p)) p = 'dash';
-  if(p==='admin'&&!hasAccess('admin') || ['log','event','herd'].includes(p)&&!hasAccess('monitor'))p='dash';
+  if (!['log','event','herd','admin','ota'].includes(p)) p = 'dash';
+  if((p==='admin'||p==='ota')&&!hasAccess('admin') || ['log','event','herd'].includes(p)&&!hasAccess('monitor'))p='dash';
   selectedPage=p;
   let pageIndex=0;
   document.querySelectorAll('main.container > section').forEach((s) => {
@@ -1874,6 +1874,7 @@ function showPage(p){
   window.scrollTo(0, 0);
   if(fbConnected) $('mainContent').focus({preventScroll:true});
   if (p === 'dash' && typeof drawChart === 'function') drawChart();
+  if (p === 'ota') window.SCSOta?.sync(true);
 }
 applyTheme(curTheme());
 $('themeBtn').onclick = (e)=> applyTheme((themeTarget ?? curTheme()) === 'light' ? 'dark' : 'light', e.currentTarget);

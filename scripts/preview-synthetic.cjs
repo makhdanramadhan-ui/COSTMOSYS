@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const assets = new Set(['index.html', 'css/style.css', 'assets/farm-scene.svg', 'js/core.js', 'js/control.js', 'js/telemetry.js', 'js/herd.js', 'js/config.js',
-  'js/live-camera.js', 'js/firebase-public.js', 'js/app.js', 'js/access.js', 'js/admin.js']);
+  'js/live-camera.js', 'js/firebase-public.js', 'js/app.js', 'js/access.js', 'js/admin.js', 'js/ota.js']);
 const bridge = path.join(__dirname, 'synthetic', 'firebase-bridge.js');
 const liveFrames = [1, 2].map(n => fs.readFileSync(path.join(__dirname, 'synthetic', `live-frame-${n}.jpg`)));
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml' };
@@ -27,11 +27,60 @@ form.parentNode.insertBefore(hint,form.nextSibling);})();
 </script>
 `;
 const server = http.createServer((req, res) => {
-  if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405); res.end(); return; }
+  if (!['GET', 'HEAD', 'POST', 'OPTIONS'].includes(req.method)) { res.writeHead(405); res.end(); return; }
   let reqUrl, asset;
   try { reqUrl = new URL(req.url, 'http://localhost'); asset = reqUrl.pathname.slice(1) || 'index.html'; }
   catch { res.writeHead(400); res.end(); return; }
   const refererParams = (() => { try { return new URL(req.headers.referer || 'http://localhost/').searchParams; } catch { return new URLSearchParams(); } })();
+  if (asset === 'live/ota/status' || asset === 'live/ota/right' || asset === 'live/ota/left') {
+    const jsonHeaders = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+    if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+    const auth = String(req.headers.authorization || '');
+    if (!auth.toLowerCase().startsWith('bearer ')) {
+      res.writeHead(401, jsonHeaders);
+      res.end(JSON.stringify({ error: 'unauthorized', message: 'Sesi login tidak valid.' }));
+      return;
+    }
+    if (asset === 'live/ota/status') {
+      res.writeHead(200, jsonHeaders);
+      res.end(JSON.stringify({
+        configured: true,
+        espRightIp: '192.168.8.40',
+        espRightMac: '68:09:47:4C:EA:24',
+        lanHostIp: '192.168.8.10',
+        busy: false,
+        activeTarget: null,
+        lastResult: null
+      }));
+      return;
+    }
+    if (req.method !== 'POST') { res.writeHead(405, jsonHeaders); res.end(); return; }
+    const chunks = [];
+    req.on('data', c => chunks.push(c));
+    req.on('end', () => {
+      const buf = Buffer.concat(chunks);
+      if (buf.length < 65536 || buf[0] !== 0xE9) {
+        res.writeHead(400, jsonHeaders);
+        res.end(JSON.stringify({ error: 'invalid_firmware', message: 'File .bin ESP32 tidak valid.' }));
+        return;
+      }
+      const isRight = asset === 'live/ota/right';
+      res.writeHead(200, jsonHeaders);
+      res.end(JSON.stringify({
+        ok: true,
+        target: isRight ? 'right' : 'left',
+        restarting: isRight,
+        queued: !isRight,
+        size: buf.length,
+        espIp: '192.168.8.40',
+        message: isRight
+          ? 'Simulasi: Firmware ESP Kanan diterima. Perangkat sedang restart.'
+          : 'Simulasi: Perintah OTA ESP Kiri diterima ESP Kanan. ESP Kiri akan mengunduh via LAN.'
+      }));
+    });
+    return;
+  }
+  if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405); res.end(); return; }
   if (asset === 'live/status.json' || asset === 'live/stream.mjpg') {
     const token = reqUrl.searchParams.get('token');
     const liveMode = refererParams.get('live') || 'ok';

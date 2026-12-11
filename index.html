@@ -10,7 +10,7 @@
   <script>
   try { document.documentElement.dataset.theme = localStorage.getItem('scs_theme') === 'dark' ? 'dark' : 'light'; } catch {}
   </script>
-  <link rel="stylesheet" href="css/style.css?v=74" />
+  <link rel="stylesheet" href="css/style.css?v=75" />
 </head>
 <body>
 <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -38,6 +38,7 @@
   <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
   <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M4 16v5h16v-5"/></symbol>
   <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/></symbol>
   <symbol id="i-user-add" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M19 7v6M16 10h6"/></symbol>
   <symbol id="i-cow-topdown" viewBox="0 0 64 96"><path fill="var(--cow-coat)" stroke="var(--cow-outline)" stroke-width="2.2" stroke-linejoin="round" d="M23 13c-6 0-11 2.5-13.5 6.5 3.2 2.4 7.5 2.4 11.5.5v4.5c-4.5 5.5-7 14.5-7 28 0 15.5 4.2 28.5 11.5 32 3.2 1.4 9.8 1.4 13 0 7.3-3.5 11.5-16.5 11.5-32 0-13.5-2.5-22.5-7-28V20c4 1.9 8.3 1.9 11.5-.5C52 15.5 47 13 41 13c-2-4.2-5-6.5-9-6.5s-7 2.3-9 6.5Z"/><path fill="var(--cow-patch)" d="M25.5 9.5c2-1.6 11-1.6 13 0l-1.8 5.2h-9.4l-1.8-5.2ZM21 29c5.2 1.2 7.5 6.8 4.2 12.8-3.8 5.2-8.2 2.4-9.2-3-.8-5.2 1.2-10.6 5-9.8ZM42 42c4.4 2.8 5.4 11.5 2.2 17-3.8 5.2-10 3.2-10.2-3.2-.2-6.2 3.6-16.4 8-13.8ZM22 61c4.4 2.2 6.2 9.2 3.2 14.2-3.2 4.2-8 2-9-3.2-.8-5.2 1.8-12.2 5.8-11Z"/><path fill="none" stroke="var(--cow-outline)" stroke-width="2" stroke-linecap="round" d="M32 85.5c0 3.2 1.2 5.2 3 6.5"/></symbol>
@@ -90,6 +91,7 @@
       <button class="side-link" data-page="event"><svg class="icon"><use href="#i-bell"/></svg> Aktivitas sprinkler</button>
       <button class="side-link" data-page="herd"><svg class="icon"><use href="#i-activity"/></svg> Aktivitas Sapi</button>
       <button id="adminNav" class="side-link" data-page="admin" hidden><svg class="icon"><use href="#i-settings"/></svg> Dashboard Admin</button>
+      <button id="otaNav" class="side-link" data-page="ota" hidden><svg class="icon"><use href="#i-upload"/></svg> Upload Firmware OTA</button>
     </nav>
     <div class="sidebar-bottom">
       <div class="sidebar-account"><span class="account-avatar" id="accountAvatar">P</span><div><b id="accountName">Pengelola</b><span id="accountEmail">Akun terautentikasi</span></div></div>
@@ -381,6 +383,69 @@
           <article class="card admin-directory" aria-labelledby="userListTitle"><div class="admin-directory-head"><div><h2 id="userListTitle" tabindex="-1">Daftar Akun:</h2><p class="hint">Buka Tindakan untuk mengelola akses User.</p></div><span id="userCount" class="admin-count">— akun</span></div><div id="userList" class="user-list"></div><p class="admin-directory-note"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>Akun Admin dikelola melalui Firebase Console.</p></article>
         </div>
       </section>
+
+      <section class="page-heading admin-heading" data-page="ota" hidden>
+        <div><h1>Upload Firmware OTA</h1><p>Unggah file .bin hasil compile ke ESP Kanan atau ESP Kiri melalui jembatan PC kandang.</p></div>
+        <span class="page-tag"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>Khusus Admin</span>
+      </section>
+      <section class="ota-bridge-section" data-page="ota" aria-label="Status bridge OTA PC kandang" hidden>
+        <article id="otaBridgeCard" class="card ota-bridge-card">
+          <div class="ota-bridge-head">
+            <div>
+              <h2>Jembatan OTA PC Kandang</h2>
+              <p id="otaBridgeDetail" class="hint">Memeriksa koneksi bridge OTA di PC kandang…</p>
+            </div>
+            <div class="ota-bridge-actions">
+              <span id="otaBridgePill" class="status-pill neutral">MEMERIKSA…</span>
+              <button id="btnOtaRefresh" class="btn small" type="button">Periksa ulang</button>
+            </div>
+          </div>
+          <div class="ota-bridge-meta">
+            <div><span>IP ESP Kanan (LAN)</span><b id="otaEspIp">—</b></div>
+            <div><span>MAC ESP Kanan</span><b>68:09:47:4C:EA:24</b></div>
+            <div><span>IP LAN PC Kandang</span><b id="otaLanIp">—</b></div>
+          </div>
+        </article>
+      </section>
+      <section class="ota-grid" data-page="ota" aria-label="Pilihan target perangkat OTA" hidden>
+        <article id="otaCardRight" class="card ota-card ota-card-right" aria-labelledby="otaRightTitle">
+          <div class="ota-card-head">
+            <span class="ota-target-badge right">ESP KANAN · NODE UTAMA</span>
+            <h2 id="otaRightTitle">ESP Kanan</h2>
+            <p class="hint">MAC 68:09:47:4C:EA:24 · Relay sprinkler, LCD, Wi-Fi, dan Firebase. Upload langsung via HTTP LAN.</p>
+          </div>
+          <label class="ota-file-drop" for="otaFileRight">
+            <span class="ota-file-title"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg> Pilih file .bin ESP Kanan</span>
+            <span id="otaMetaRight" class="hint ota-file-meta">Belum ada file .bin dipilih.</span>
+            <input id="otaFileRight" type="file" accept=".bin,application/octet-stream" />
+          </label>
+          <p id="otaWarnRight" class="ota-warn" role="alert" hidden></p>
+          <div class="ota-card-actions">
+            <button id="btnOtaRight" class="btn blue" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg> Upload ke ESP Kanan</button>
+          </div>
+          <p id="otaStatusRight" class="ota-status" role="status" aria-live="polite"></p>
+        </article>
+        <article id="otaCardLeft" class="card ota-card ota-card-left" aria-labelledby="otaLeftTitle">
+          <div class="ota-card-head">
+            <span class="ota-target-badge left">ESP KIRI · NODE SENSOR</span>
+            <h2 id="otaLeftTitle">ESP Kiri</h2>
+            <p class="hint">MAC 20:50:0D:19:E0:B4 · Sensor ESP-NOW. Dipicu lewat ESP Kanan lalu mengunduh .bin via Wi-Fi LAN.</p>
+          </div>
+          <label class="ota-file-drop" for="otaFileLeft">
+            <span class="ota-file-title"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg> Pilih file .bin ESP Kiri</span>
+            <span id="otaMetaLeft" class="hint ota-file-meta">Belum ada file .bin dipilih.</span>
+            <input id="otaFileLeft" type="file" accept=".bin,application/octet-stream" />
+          </label>
+          <p id="otaWarnLeft" class="ota-warn" role="alert" hidden></p>
+          <div class="ota-card-actions">
+            <button id="btnOtaLeft" class="btn green" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg> Upload ke ESP Kiri</button>
+          </div>
+          <p id="otaStatusLeft" class="ota-status" role="status" aria-live="polite"></p>
+        </article>
+      </section>
+      <section class="ota-note-section" data-page="ota" hidden>
+        <p class="hint ota-footnote">Pastikan file .bin sesuai dengan perangkat tujuan sebelum menekan tombol upload. ESP Kanan akan mematikan relay sementara dan restart otomatis saat flash. Untuk penggunaan pertama kali, firmware dengan dukungan OTA harus di-flash via kabel USB terlebih dahulu.</p>
+      </section>
     </main>
 
     <footer class="app-footer"><span><svg class="icon" aria-hidden="true"><use href="#i-barn"/></svg> costmosys <span>Cow Stress Monitoring System</span></span><div class="node-pills"><span id="rightNode" class="node-pill">ESP kanan · menunggu</span><span id="leftNode" class="node-pill">ESP kiri · menunggu</span></div></footer>
@@ -414,7 +479,8 @@ window.addEventListener('error', function (e) {
 }, true);
 </script>
 <script type="module" src="js/firebase.js?v=49"></script>
-<script src="js/app.js?v=77"></script>
+<script src="js/app.js?v=78"></script>
 <script src="js/admin.js?v=47"></script>
+<script src="js/ota.js?v=1"></script>
 </body>
 </html>
