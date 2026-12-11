@@ -287,52 +287,62 @@ test('6-hour block splitting handles 06/12/18/24 boundaries, midnight split, ave
   };
 
   const rows = H.summarizeBlocks(daysByDate, '2026-12-03', '2026-12-04');
-  assert.equal(rows.length, 8);
+  assert.equal(rows.length, 24);
 
-  // 2026-12-03 00:00-06:00: first half of w06 (30s)
-  const b0 = rows[0];
-  assert.equal(b0.block, '00:00-06:00');
-  assert.equal(b0.processedMinutes, 0.5);
-  assert.ok(Math.abs(b0.coveragePct - (30 / 21600) * 100) < 1e-9);
-  assert.equal(b0.avgCowStanding, 6);
-  assert.equal(b0.avgCowLying, 2);
-  assert.equal(b0.cowHoursStanding, 180 / 3600);
-  assert.equal(b0.cowHoursLying, 60 / 3600);
-  assert.equal(b0.avgMinPerCowStanding, (180 / 8) / 60);
-  assert.equal(b0.avgMinPerCowLying, (60 / 8) / 60);
-  assert.equal(b0.personMax, 2);
-  assert.equal(b0.personMinutes, 0.25);
-  assert.equal(b0.avgPerson, 0.5);
-
-  // 2026-12-03 06:00-12:00: second half of w06 (30s with counts) + first quarter of w12 (15s legacy without counts)
-  const b1 = rows[1];
-  assert.equal(b1.processedMinutes, 0.75);
-  assert.equal(b1.zoneMixedMin, 0.25);
-  assert.equal(b1.avgCowStanding, 6); // divided only by countObservedS (30s), not 45s
-
-  // 2026-12-03 12:00-18:00: 45s legacy w12 (no counts) + 40s w18 (zero cows)
+  // 2026-12-03 04:00-06:00: first half of w06 (30s)
   const b2 = rows[2];
-  assert.equal(b2.processedMinutes, 85 / 60);
-  assert.equal(b2.avgCowStanding, 0);
-  assert.equal(b2.avgMinPerCowStanding, null); // blank when mean total cows = 0
+  assert.equal(b2.block, '04:00-06:00');
+  assert.equal(b2.processedMinutes, 0.5);
+  assert.ok(Math.abs(b2.coveragePct - (30 / 7200) * 100) < 1e-9);
+  assert.equal(b2.avgCowStanding, 6);
+  assert.equal(b2.avgCowLying, 2);
+  assert.equal(b2.cowHoursStanding, 180 / 3600);
+  assert.equal(b2.cowHoursLying, 60 / 3600);
+  assert.equal(b2.avgMinPerCowStanding, (180 / 8) / 60);
+  assert.equal(b2.avgMinPerCowLying, (60 / 8) / 60);
+  assert.equal(b2.personMax, 2);
+  assert.equal(b2.personMinutes, 0.25);
+  assert.equal(b2.avgPerson, 0.5);
 
-  // 2026-12-03 18:00-24:00: 20s w18 + 30s w24a
+  // 2026-12-03 06:00-08:00: second half of w06 (30s with counts)
   const b3 = rows[3];
-  assert.equal(b3.processedMinutes, 50 / 60);
-  assert.equal(b3.personMax, 1);
+  assert.equal(b3.block, '06:00-08:00');
+  assert.equal(b3.processedMinutes, 0.5);
+  assert.equal(b3.avgCowStanding, 6);
 
-  // 2026-12-04 00:00-06:00: 30s w24b (midnight part 2)
-  const b4 = rows[4];
-  assert.equal(b4.processedMinutes, 0.5);
-  assert.equal(b4.avgCowStanding, 2);
-
-  // 2026-12-04 06:00-12:00: empty block -> processed=0, all metrics null
+  // 2026-12-03 10:00-12:00: first quarter of w12 (15s legacy without counts)
   const b5 = rows[5];
-  assert.equal(b5.hasData, false);
-  assert.equal(b5.processedMinutes, 0);
-  assert.equal(b5.coveragePct, null);
+  assert.equal(b5.block, '10:00-12:00');
+  assert.equal(b5.processedMinutes, 0.25);
+  assert.equal(b5.zoneMixedMin, 0.25);
   assert.equal(b5.avgCowStanding, null);
-  assert.equal(b5.personMax, null);
+
+  // 2026-12-03 16:00-18:00: 40s w18 (zero cows)
+  const b8 = rows[8];
+  assert.equal(b8.block, '16:00-18:00');
+  assert.equal(b8.processedMinutes, 40 / 60);
+  assert.equal(b8.avgCowStanding, 0);
+  assert.equal(b8.avgMinPerCowStanding, null);
+
+  // 2026-12-03 22:00-24:00: 30s w24a
+  const b11 = rows[11];
+  assert.equal(b11.block, '22:00-24:00');
+  assert.equal(b11.processedMinutes, 0.5);
+  assert.equal(b11.personMax, 1);
+
+  // 2026-12-04 00:00-02:00: 30s w24b (midnight part 2)
+  const b12 = rows[12];
+  assert.equal(b12.block, '00:00-02:00');
+  assert.equal(b12.processedMinutes, 0.5);
+  assert.equal(b12.avgCowStanding, 2);
+
+  // 2026-12-04 02:00-04:00: empty block -> processed=0, all metrics null
+  const b13 = rows[13];
+  assert.equal(b13.hasData, false);
+  assert.equal(b13.processedMinutes, 0);
+  assert.equal(b13.coveragePct, null);
+  assert.equal(b13.avgCowStanding, null);
+  assert.equal(b13.personMax, null);
 });
 
 test('formatCsvDurationMin formats rounded minutes as hours and minutes or empty', () => {
@@ -367,20 +377,22 @@ test('toCsv writes UTF-8 BOM, comma delimiter, duration text, decimal dots for c
   const csv = H.toCsv(rows);
   assert.equal(csv.startsWith('\uFEFF'), true);
   const lines = csv.slice(1).trimEnd().split('\r\n');
-  assert.equal(lines.length, 5);
+  assert.equal(lines.length, 13);
   assert.equal(lines[0], H.CSV_HEADERS.join(','));
-  assert.equal(lines[1], '2026-12-03,00:00-06:00,0 menit,,,,,,,,,,,,,');
-  const b1 = lines[2].split(',');
+  assert.equal(lines[1], '2026-12-03,00:00-02:00,0 menit,,,,,,,,,,,,,');
+  const b1 = lines[4].split(',');
   assert.equal(b1.length, 16);
+  assert.equal(b1[1], '06:00-08:00');
   assert.equal(b1[2], '1 menit');
-  assert.equal(b1[3], '0.1');
+  assert.equal(b1[3], '0.4');
   assert.equal(b1[4], '');
   assert.equal(b1[10], '1 menit');
   assert.equal(b1[13], '');
   assert.equal(b1[14], '');
-  const b2 = lines[3].split(',');
+  const b2 = lines[7].split(',');
+  assert.equal(b2[1], '12:00-14:00');
   assert.equal(b2[2], '45 menit');
-  assert.equal(b2[3], '12.5');
+  assert.equal(b2[3], '37.5');
   assert.equal(b2[4], '3.44');
   assert.equal(b2[5], '2.67');
   assert.equal(b2[6], '2 jam 35 menit');

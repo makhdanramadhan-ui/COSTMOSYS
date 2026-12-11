@@ -321,7 +321,7 @@
           <div id="herdControls" class="herd-controls" hidden><label for="herdDay">Tanggal (WIB)</label><select id="herdDay" aria-describedby="herdMessage"></select></div>
         </article>
         <article id="herdExport" class="card herd-export-card" aria-labelledby="herdExportTitle">
-          <h2 id="herdExportTitle">Ekspor CSV 6 jam (WIB)</h2>
+          <h2 id="herdExportTitle">Ekspor CSV 2 jam (WIB)</h2>
           <div class="herd-export-mode" role="radiogroup" aria-label="Mode tanggal ekspor">
             <label class="herd-mode-choice"><input id="herdExportSingle" type="radio" name="herdExportMode" value="single" checked /><span>Satu tanggal</span></label>
             <label class="herd-mode-choice"><input id="herdExportRange" type="radio" name="herdExportMode" value="range" /><span>Rentang tanggal</span></label>
@@ -332,7 +332,7 @@
           </div>
           <div class="herd-export-actions">
             <button id="btnExportHerd" class="btn green small" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg> Ekspor CSV</button>
-            <p class="hint herd-export-note">Nilai hanya berasal dari durasi kamera yang benar-benar diproses dan tidak diekstrapolasi ke 6 jam.</p>
+            <p class="hint herd-export-note">Nilai hanya berasal dari durasi kamera yang benar-benar diproses dan tidak diekstrapolasi ke 2 jam.</p>
           </div>
           <p id="herdExportStatus" class="hint herd-export-status" role="status" aria-live="polite"></p>
         </article>
@@ -380,7 +380,7 @@
 <script src="js/access.js?v=44"></script>
 <script src="js/control.js?v=44"></script>
 <script src="js/telemetry.js?v=46"></script>
-<script src="js/herd.js?v=14"></script>
+<script src="js/herd.js?v=15"></script>
 <script src="js/config.js?v=49"></script>
 <script src="js/live-camera.js?v=3"></script>
 <script src="js/firebase-public.js?v=42"></script>
@@ -398,7 +398,7 @@ window.addEventListener('error', function (e) {
 }, true);
 </script>
 <script type="module" src="js/firebase.js?v=48"></script>
-<script src="js/app.js?v=75"></script>
+<script src="js/app.js?v=76"></script>
 <script src="js/admin.js?v=47"></script>
 </body>
 </html>

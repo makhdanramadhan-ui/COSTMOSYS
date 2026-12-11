@@ -734,7 +734,7 @@ $('btnExportHerd').onclick = async () => {
     a.click();
     URL.revokeObjectURL(a.href);
     const withData = rows.filter(r => r.hasData).length;
-    setHerdExportStatus(`CSV siap (${rows.length} blok 6 jam, ${withData} blok berisi data).`);
+    setHerdExportStatus(`CSV siap (${rows.length} blok 2 jam, ${withData} blok berisi data).`);
   } catch {
     setHerdExportStatus('Gagal membaca data aktivitas dari Firebase.', 'err');
   } finally {

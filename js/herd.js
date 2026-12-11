@@ -9,7 +9,7 @@
   const FUTURE_GRACE_MS = 10 * 60 * 1000;
   const WINDOW_TOL_S = 0.6;
   const MAX_EXPORT_DAYS = 31;
-  const BLOCK_S = 6 * 3600;
+  const BLOCK_S = 2 * 3600;
   const BLOCK_MS = BLOCK_S * 1000;
   const DAY_MS = 86400 * 1000;
   const STRESS_CONFIG = Object.freeze({
@@ -24,7 +24,11 @@
     stallLyingBelowMedianShare: 0.25,
     provisional: true
   });
-  const BLOCK_LABELS = ['00:00-06:00', '06:00-12:00', '12:00-18:00', '18:00-24:00'];
+  const BLOCK_LABELS = [
+    '00:00-02:00', '02:00-04:00', '04:00-06:00', '06:00-08:00',
+    '08:00-10:00', '10:00-12:00', '12:00-14:00', '14:00-16:00',
+    '16:00-18:00', '18:00-20:00', '20:00-22:00', '22:00-24:00'
+  ];
   const CSV_HEADERS = [
     'Tanggal',
     'Blok',
@@ -395,7 +399,7 @@
     const rows = [];
     for (const day of days) {
       const dayStart = dayStartWibMs(day);
-      for (let b = 0; b < 4; b++) {
+      for (let b = 0; b < BLOCK_LABELS.length; b++) {
         const bStart = dayStart + b * BLOCK_MS;
         const bEnd = bStart + BLOCK_MS;
         let windowCount = 0;
