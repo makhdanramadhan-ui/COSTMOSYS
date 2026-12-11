@@ -1,5 +1,5 @@
 import {initializeApp,getApps,deleteApp} from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js';
-import {getDatabase,ref,get,onValue,update,set,remove,push,query,orderByChild,limitToLast,serverTimestamp} from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-database.js';
+import {getDatabase,ref,get,onValue,update,set,remove,push,query,orderByChild,startAt,endAt,limitToLast,serverTimestamp} from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-database.js';
 import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut,initializeAuth,inMemoryPersistence,createUserWithEmailAndPassword,deleteUser} from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 
 let db,auth,callbacks={},unsubs=[],accessUnsub=null,timeOffset=0,access=null,generation=0,latestTelemetry=null;
@@ -116,4 +116,11 @@ async function readHerdDaysRange(dates){
   }));
   return out;
 }
-window.SCSFirebase={connect,login,logout:()=>signOut(auth),getIdToken,readHerdDaysRange,pushControl,pushOverride,pushEvent,subscribeUsers,saveUser,createUser,removeUserAccess,now};
+async function readTelemetryLogsRange(startMs,endMs){
+  need('monitor');
+  const snap=await get(query(ref(db,base()+'/telemetry/log'),orderByChild('ts'),startAt(startMs),endAt(endMs)));
+  const rows=[];
+  snap.forEach(child=>{const raw=child.val();if(raw&&typeof raw.ts==='number')rows.push(SCSTelemetry.logRow(raw));});
+  return rows;
+}
+window.SCSFirebase={connect,login,logout:()=>signOut(auth),getIdToken,readHerdDaysRange,readTelemetryLogsRange,pushControl,pushOverride,pushEvent,subscribeUsers,saveUser,createUser,removeUserAccess,now};

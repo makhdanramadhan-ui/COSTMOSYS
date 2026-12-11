@@ -686,6 +686,7 @@ function renderHerd(){
   renderHerdPerson(state);
   renderCowStalls(state, selectedHerdDay);
   syncHerdExportControls();
+  syncLogExportControls();
   const day = days.find(d => d.day === selectedHerdDay);
   const add = (label, value) => { const s = document.createElement('span'); s.append(label + ' '); const b = document.createElement('b'); b.textContent = value; s.append(b); meta.append(s); };
   add('Terakhir diproses', `${formatStamp(herdView.latest.windowEndTs)} · ${formatAge(herdView.latest.ageMs)}`);
@@ -734,7 +735,7 @@ $('btnExportHerd').onclick = async () => {
     a.click();
     URL.revokeObjectURL(a.href);
     const withData = rows.filter(r => r.hasData).length;
-    setHerdExportStatus(`CSV siap (${rows.length} blok 2 jam, ${withData} blok berisi data).`);
+    setHerdExportStatus(`CSV siap (${rows.length} blok 1 jam, ${withData} blok berisi data).`);
   } catch {
     setHerdExportStatus('Gagal membaca data aktivitas dari Firebase.', 'err');
   } finally {
@@ -1028,15 +1029,69 @@ function closeConfirm(v){
   if (confirmRes){ const r = confirmRes; confirmRes = null; r(v); }
 }
 $('btnExport').onclick = ()=>{
-  let csv = 'waktu_wib,suhu_rata_rata_c,kelembapan_rata_rata_rh,thi,status_dasar_terpilih,sprinkler\n';
+  let csv = '\uFEFFwaktu_wib,suhu_rata_rata_c,kelembapan_rata_rata_rh,thi,status_dasar_terpilih,sprinkler\r\n';
   [...logs].reverse().forEach(r=>{
     const w = new Date(r.t).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'});
     const avgTemp = logAvgTemp(r), avgRh = logAvgRh(r);
-    csv += `"${w}",` + [avgTemp,avgRh,r.thi].map(v=>SCSTelemetry.finite(v)?v:'').join(',') + `,"${logBasisStatus(r)}",${r.spray?'ON':'OFF'}\n`;
+    csv += `"${w}",` + [avgTemp,avgRh,r.thi].map(v=>SCSTelemetry.finite(v)?v:'').join(',') + `,"${logBasisStatus(r)}",${r.spray?'ON':'OFF'}\r\n`;
   });
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.href = URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
   a.download = 'costmosys-riwayat-sensor.csv'; a.click(); URL.revokeObjectURL(a.href);
+};
+
+let logExportDirty = false, exportingLogHourly = false;
+function setLogExportStatus(msg, kind = ''){
+  const el = $('logExportStatus'); if (!el) return;
+  el.textContent = msg || '';
+  if (kind) el.dataset.kind = kind; else delete el.dataset.kind;
+}
+function syncLogExportControls(){
+  const from = $('logExportFrom'), to = $('logExportTo'), wrap = $('logExportToWrap');
+  const isRange = $('logExportRange')?.checked;
+  if (wrap) wrap.hidden = !isRange;
+  if ($('logExportFromLabel')) $('logExportFromLabel').textContent = isRange ? 'Dari tanggal' : 'Tanggal (WIB)';
+  const fallbackDay = SCS.wibDateStr(window.SCSFirebase?.now?.() || Date.now());
+  if (from && (!from.value || !logExportDirty)) from.value = fallbackDay;
+  if (to && (!to.value || !logExportDirty)) to.value = fallbackDay;
+  if ($('btnExportLogHourly')) $('btnExportLogHourly').disabled = !fbConnected || !hasAccess('monitor') || exportingLogHourly;
+}
+if ($('logExportSingle')) $('logExportSingle').onchange = () => { setLogExportStatus(''); syncLogExportControls(); };
+if ($('logExportRange')) $('logExportRange').onchange = () => { setLogExportStatus(''); syncLogExportControls(); };
+if ($('logExportFrom')) $('logExportFrom').oninput = () => { logExportDirty = true; setLogExportStatus(''); };
+if ($('logExportTo')) $('logExportTo').oninput = () => { logExportDirty = true; setLogExportStatus(''); };
+if ($('btnExportLogHourly')) $('btnExportLogHourly').onclick = async () => {
+  if (!fbConnected || !hasAccess('monitor') || !window.SCSFirebase?.readTelemetryLogsRange || exportingLogHourly) return;
+  const fromDay = $('logExportFrom').value;
+  const toDay = $('logExportRange').checked ? $('logExportTo').value : fromDay;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fromDay) || !/^\d{4}-\d{2}-\d{2}$/.test(toDay)){
+    setLogExportStatus('Pilih tanggal WIB yang valid.', 'err'); return;
+  }
+  if (fromDay > toDay){
+    setLogExportStatus('Tanggal awal harus sama atau sebelum tanggal akhir.', 'err'); return;
+  }
+  const bounds = SCSTelemetry.dayRangeBoundsWib(fromDay, toDay);
+  if (!bounds){
+    setLogExportStatus(`Rentang tanggal maksimal ${SCSTelemetry.MAX_EXPORT_DAYS} hari.`, 'err'); return;
+  }
+  exportingLogHourly = true; syncLogExportControls();
+  setLogExportStatus('Mengunduh riwayat sensor dari Firebase…');
+  try {
+    const rawRows = await SCSFirebase.readTelemetryLogsRange(bounds.startMs, bounds.endMs);
+    const rows = SCSTelemetry.summarizeHourly(rawRows, fromDay, toDay);
+    const csv = SCSTelemetry.toHourlyCsv(rows);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = `costmosys-riwayat-sensor-per-jam_${fromDay}_${toDay}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    const withData = rows.filter(r => r.hasData).length;
+    setLogExportStatus(`CSV siap (${rows.length} jam, ${withData} jam berisi data dari ${rawRows.length} sampel).`);
+  } catch {
+    setLogExportStatus('Gagal membaca riwayat sensor dari Firebase.', 'err');
+  } finally {
+    exportingLogHourly = false; syncLogExportControls();
+  }
 };
 
 function pushEvent(msg){
@@ -1790,6 +1845,7 @@ function applyAccessView(){
   document.querySelectorAll('.side-link').forEach(b=>{b.classList.toggle('active',b.dataset.page===selectedPage);if(b.dataset.page===selectedPage)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
   if(fbConnected){document.title=`${PAGE_TITLES[selectedPage]} — COSTMOSYS`;$('pageBreadcrumb').textContent=PAGE_TITLES[selectedPage];}
   syncHerdExportControls();
+  syncLogExportControls();
   liveCamController?.sync();
 }
 function showPage(p){

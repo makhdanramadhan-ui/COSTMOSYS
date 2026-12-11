@@ -73,5 +73,109 @@
       controlBasis:v.controlBasis,
       spray: raw.ssr === 1 ? 1 : 0, validMask: raw.validMask, humidityValidMask: raw.humidityValidMask };
   }
-  return { view, logRow, finite, average };
+  const MAX_EXPORT_DAYS = 31;
+  const WIB_OFFSET_MS = 7 * 3600 * 1000;
+  const DAY_MS = 86400 * 1000;
+  const HOUR_LABELS = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00-${String(h + 1).padStart(2, '0')}:00`);
+  const HOURLY_CSV_HEADERS = [
+    'Tanggal',
+    'Jam (WIB)',
+    'Jumlah sampel',
+    'Suhu rata-rata (°C)',
+    'Kelembapan rata-rata (%RH)',
+    'THI rata-rata',
+    'Sprinkler ON (%)'
+  ];
+  const isDay = (v) => typeof v === 'string' && /^20[0-9]{2}-[0-9]{2}-[0-9]{2}$/.test(v);
+  function dayRangeBoundsWib(fromDay, toDay) {
+    if (!isDay(fromDay) || !isDay(toDay) || fromDay > toDay) return null;
+    const startMs = Date.parse(`${fromDay}T00:00:00+07:00`);
+    const toStartMs = Date.parse(`${toDay}T00:00:00+07:00`);
+    if (!Number.isFinite(startMs) || !Number.isFinite(toStartMs) || toStartMs < startMs) return null;
+    const days = [];
+    for (let t = startMs; t <= toStartMs; t += DAY_MS) {
+      days.push(new Date(t + WIB_OFFSET_MS).toISOString().slice(0, 10));
+      if (days.length > MAX_EXPORT_DAYS) return null;
+    }
+    return { days, startMs, endMs: toStartMs + DAY_MS - 1 };
+  }
+  function summarizeHourly(logRows, fromDay, toDay) {
+    const bounds = dayRangeBoundsWib(fromDay, toDay);
+    if (!bounds) return null;
+    const { days, startMs, endMs } = bounds;
+    const buckets = new Map();
+    for (const day of days) {
+      for (let h = 0; h < 24; h++) {
+        buckets.set(`${day}:${h}`, {
+          day,
+          hour: HOUR_LABELS[h],
+          sampleCount: 0,
+          tempSum: 0,
+          tempCount: 0,
+          rhSum: 0,
+          rhCount: 0,
+          thiSum: 0,
+          thiCount: 0,
+          sprayOnCount: 0
+        });
+      }
+    }
+    for (const row of Array.isArray(logRows) ? logRows : []) {
+      if (!row || !finite(row.t) || row.t < startMs || row.t > endMs) continue;
+      const wib = new Date(row.t + WIB_OFFSET_MS);
+      const key = `${wib.toISOString().slice(0, 10)}:${wib.getUTCHours()}`;
+      const b = buckets.get(key);
+      if (!b) continue;
+      b.sampleCount++;
+      const temp = finite(row.avg) ? row.avg : average(Array.isArray(row.s) ? row.s : []);
+      const rh = finite(row.humidityAvg) ? row.humidityAvg : average(Array.isArray(row.h) ? row.h : []);
+      const thi = finite(row.thi) ? row.thi : SCS.thiOf(temp, rh);
+      if (finite(temp)) { b.tempSum += temp; b.tempCount++; }
+      if (finite(rh)) { b.rhSum += rh; b.rhCount++; }
+      if (finite(thi)) { b.thiSum += thi; b.thiCount++; }
+      if (row.spray === 1) b.sprayOnCount++;
+    }
+    return [...buckets.values()].map((b) => ({
+      day: b.day,
+      hour: b.hour,
+      hasData: b.sampleCount > 0,
+      sampleCount: b.sampleCount,
+      avgTemp: b.tempCount ? b.tempSum / b.tempCount : null,
+      avgHumidity: b.rhCount ? b.rhSum / b.rhCount : null,
+      avgThi: b.thiCount ? b.thiSum / b.thiCount : null,
+      sprayOnPct: b.sampleCount ? (b.sprayOnCount / b.sampleCount) * 100 : null
+    }));
+  }
+  function csvCell(value) {
+    const s = value === null || value === undefined ? '' : String(value);
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+  function toHourlyCsv(rows) {
+    const fmt = (v, d) => (finite(v) ? v.toFixed(d) : '');
+    const lines = [HOURLY_CSV_HEADERS.map(csvCell).join(',')];
+    for (const r of Array.isArray(rows) ? rows : []) {
+      lines.push([
+        r.day,
+        r.hour,
+        r.sampleCount,
+        fmt(r.avgTemp, 2),
+        fmt(r.avgHumidity, 2),
+        fmt(r.avgThi, 2),
+        fmt(r.sprayOnPct, 1)
+      ].map(csvCell).join(','));
+    }
+    return '\uFEFF' + lines.join('\r\n') + '\r\n';
+  }
+  return {
+    view,
+    logRow,
+    finite,
+    average,
+    MAX_EXPORT_DAYS,
+    HOUR_LABELS,
+    HOURLY_CSV_HEADERS,
+    dayRangeBoundsWib,
+    summarizeHourly,
+    toHourlyCsv
+  };
 });

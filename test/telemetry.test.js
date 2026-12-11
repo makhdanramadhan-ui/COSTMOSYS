@@ -154,3 +154,73 @@ test('online packet stays valid across 2s upload cadence without flickering null
   assert.equal(expired.validCount, 0);
   assert.equal(expired.avg, null);
 });
+test('dayRangeBoundsWib validates format, order, 31-day cap, and WIB day edges', () => {
+  const one = T.dayRangeBoundsWib('2026-12-10', '2026-12-10');
+  assert.deepEqual(one.days, ['2026-12-10']);
+  assert.equal(one.startMs, Date.parse('2026-12-10T00:00:00+07:00'));
+  assert.equal(one.endMs, Date.parse('2026-12-10T23:59:59.999+07:00'));
+  assert.equal(T.dayRangeBoundsWib('2026-12-11', '2026-12-10'), null);
+  assert.equal(T.dayRangeBoundsWib('2026-12-01', '2027-01-05'), null);
+  assert.equal(T.dayRangeBoundsWib('bad', '2026-12-10'), null);
+});
+test('summarizeHourly aggregates WIB hours across days and leaves missing metrics null', () => {
+  const t1 = Date.parse('2026-12-10T07:10:00+07:00');
+  const t2 = Date.parse('2026-12-10T07:45:00+07:00');
+  const t3 = Date.parse('2026-12-10T23:59:30+07:00');
+  const t4 = Date.parse('2026-12-11T00:00:30+07:00');
+  const logRows = [
+    T.logRow(sample({ ts: t1, measuredTs: t1, avg: 30, t1: 30, t2: 30, t3: 30, t4: 30, t5: 30, t6: 30, h1: 70, h2: 70, h3: 70, h4: 70, ssr: 1 })),
+    T.logRow(sample({ ts: t2, measuredTs: t2, avg: 32, t1: 32, t2: 32, t3: 32, t4: 32, t5: 32, t6: 32, humidityValidMask: 0, ssr: 0 })),
+    T.logRow(sample({ ts: t3, measuredTs: t3, avg: 28, t1: 28, t2: 28, t3: 28, t4: 28, t5: 28, t6: 28, h1: 80, h2: 80, h3: 80, h4: 80, ssr: 0 })),
+    T.logRow(sample({ ts: t4, measuredTs: t4, avg: 26, t1: 26, t2: 26, t3: 26, t4: 26, t5: 26, t6: 26, h1: 85, h2: 85, h3: 85, h4: 85, ssr: 1 }))
+  ];
+  const rows = T.summarizeHourly(logRows, '2026-12-10', '2026-12-11');
+  assert.equal(rows.length, 48);
+  const h07 = rows[7];
+  assert.equal(h07.day, '2026-12-10');
+  assert.equal(h07.hour, '07:00-08:00');
+  assert.equal(h07.sampleCount, 2);
+  assert.equal(h07.avgTemp, 31);
+  assert.equal(h07.avgHumidity, 70);
+  assert.equal(h07.avgThi, SCS.thiOf(30, 70));
+  assert.equal(h07.sprayOnPct, 50);
+  const h23 = rows[23];
+  assert.equal(h23.hour, '23:00-24:00');
+  assert.equal(h23.sampleCount, 1);
+  assert.equal(h23.avgTemp, 28);
+  const next00 = rows[24];
+  assert.equal(next00.day, '2026-12-11');
+  assert.equal(next00.hour, '00:00-01:00');
+  assert.equal(next00.sampleCount, 1);
+  assert.equal(next00.avgTemp, 26);
+  assert.equal(next00.sprayOnPct, 100);
+  const empty = rows[0];
+  assert.equal(empty.hasData, false);
+  assert.equal(empty.sampleCount, 0);
+  assert.equal(empty.avgTemp, null);
+  assert.equal(empty.avgHumidity, null);
+  assert.equal(empty.avgThi, null);
+  assert.equal(empty.sprayOnPct, null);
+});
+test('toHourlyCsv writes UTF-8 BOM, RFC 4180 comma delimiter, decimal dots, and no per-sensor IDs', () => {
+  const t1 = Date.parse('2026-12-10T10:15:00+07:00');
+  const rows = T.summarizeHourly([
+    T.logRow(sample({ ts: t1, measuredTs: t1, avg: 31.5, t1: 31.5, t2: 31.5, t3: 31.5, t4: 31.5, t5: 31.5, t6: 31.5, h1: 65, h2: 65, h3: 65, h4: 65, ssr: 1 }))
+  ], '2026-12-10', '2026-12-10');
+  const csv = T.toHourlyCsv(rows);
+  assert.equal(csv.startsWith('\uFEFF'), true);
+  assert.doesNotMatch(csv, /DS[1-6]|DHT[1-4]|validCount/i);
+  const lines = csv.slice(1).trimEnd().split('\r\n');
+  assert.equal(lines.length, 25);
+  assert.equal(lines[0], T.HOURLY_CSV_HEADERS.join(','));
+  assert.equal(lines[1], '2026-12-10,00:00-01:00,0,,,,');
+  const h10 = lines[11].split(',');
+  assert.equal(h10.length, 7);
+  assert.equal(h10[0], '2026-12-10');
+  assert.equal(h10[1], '10:00-11:00');
+  assert.equal(h10[2], '1');
+  assert.equal(h10[3], '31.50');
+  assert.equal(h10[4], '65.00');
+  assert.equal(h10[5], SCS.thiOf(31.5, 65).toFixed(2));
+  assert.equal(h10[6], '100.0');
+});

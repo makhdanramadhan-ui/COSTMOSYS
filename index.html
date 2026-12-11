@@ -219,6 +219,22 @@
       </section>
 
       <section class="page-heading" data-page="log" hidden><div><h1>Riwayat sensor<span class="heading-period">.</span></h1><p>Pembacaan suhu, kelembapan, dan THI dari perangkat.</p></div><span class="page-tag"><svg class="icon"><use href="#i-history"/></svg> 120 pembacaan terakhir</span></section>
+      <section class="card herd-export-card" id="logExport" data-page="log" aria-labelledby="logExportTitle" hidden>
+        <h2 id="logExportTitle">Ekspor CSV per jam (WIB)</h2>
+        <div class="herd-export-mode" role="radiogroup" aria-label="Mode tanggal ekspor riwayat sensor">
+          <label class="herd-mode-choice"><input id="logExportSingle" type="radio" name="logExportMode" value="single" checked /><span>Satu tanggal</span></label>
+          <label class="herd-mode-choice"><input id="logExportRange" type="radio" name="logExportMode" value="range" /><span>Rentang tanggal</span></label>
+        </div>
+        <div class="herd-export-dates">
+          <label for="logExportFrom"><span id="logExportFromLabel">Tanggal (WIB)</span><input id="logExportFrom" type="date" /></label>
+          <label id="logExportToWrap" for="logExportTo" hidden><span>Sampai tanggal</span><input id="logExportTo" type="date" /></label>
+        </div>
+        <div class="herd-export-actions">
+          <button id="btnExportLogHourly" class="btn green small" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg> Ekspor CSV per jam</button>
+          <p class="hint herd-export-note">Menarik seluruh log tersimpan di Firebase pada rentang tanggal lalu menghitung rata-rata per jam WIB (maks 31 hari).</p>
+        </div>
+        <p id="logExportStatus" class="hint herd-export-status" role="status" aria-live="polite"></p>
+      </section>
       <section class="card history-card" data-page="log" hidden><div class="card-head"><div><h2>Riwayat sensor</h2><p class="hint">Log ESP kanan tiap 30 detik · waktu WIB · data hilang tidak dianggap nol</p></div><div class="toolbar"><select id="filterSensor" aria-label="Filter riwayat"><option value="all">Semua kondisi</option><option value="panas">Hanya ≥ threshold</option><option value="normal">Hanya &lt; threshold</option></select><button id="btnExport" class="btn green small"><svg class="icon"><use href="#i-download"/></svg> Export CSV</button><button id="btnClearLog" class="btn red small">Hapus lokal</button></div></div><div class="table-wrap" tabindex="0" aria-label="Tabel riwayat sensor, geser untuk melihat seluruh kolom"><table><thead><tr id="logHead"></tr></thead><tbody id="logBody"><tr><td colspan="6" class="empty">Belum ada riwayat sensor.</td></tr></tbody></table></div><div class="log-footer"><span id="logCount" class="hint">0 baris</span><button id="btnLogNow" class="btn small"><svg class="icon"><use href="#i-plus"/></svg> Catat sekarang</button></div></section>
 
       <section class="page-heading" data-page="event" hidden><div><h1>Aktivitas sprinkler<span class="heading-period">.</span></h1><p>Operasi sprinkler dan perubahan pengaturan.</p></div><span class="page-tag"><svg class="icon"><use href="#i-bell"/></svg> 50 aktivitas terakhir</span></section>
@@ -321,7 +337,7 @@
           <div id="herdControls" class="herd-controls" hidden><label for="herdDay">Tanggal (WIB)</label><select id="herdDay" aria-describedby="herdMessage"></select></div>
         </article>
         <article id="herdExport" class="card herd-export-card" aria-labelledby="herdExportTitle">
-          <h2 id="herdExportTitle">Ekspor CSV 2 jam (WIB)</h2>
+          <h2 id="herdExportTitle">Ekspor CSV 1 jam (WIB)</h2>
           <div class="herd-export-mode" role="radiogroup" aria-label="Mode tanggal ekspor">
             <label class="herd-mode-choice"><input id="herdExportSingle" type="radio" name="herdExportMode" value="single" checked /><span>Satu tanggal</span></label>
             <label class="herd-mode-choice"><input id="herdExportRange" type="radio" name="herdExportMode" value="range" /><span>Rentang tanggal</span></label>
@@ -332,7 +348,7 @@
           </div>
           <div class="herd-export-actions">
             <button id="btnExportHerd" class="btn green small" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg> Ekspor CSV</button>
-            <p class="hint herd-export-note">Nilai hanya berasal dari durasi kamera yang benar-benar diproses dan tidak diekstrapolasi ke 2 jam.</p>
+            <p class="hint herd-export-note">Nilai hanya berasal dari durasi kamera yang benar-benar diproses dan tidak diekstrapolasi ke 1 jam.</p>
           </div>
           <p id="herdExportStatus" class="hint herd-export-status" role="status" aria-live="polite"></p>
         </article>
@@ -379,8 +395,8 @@
 <script src="js/core.js?v=43"></script>
 <script src="js/access.js?v=44"></script>
 <script src="js/control.js?v=44"></script>
-<script src="js/telemetry.js?v=46"></script>
-<script src="js/herd.js?v=15"></script>
+<script src="js/telemetry.js?v=47"></script>
+<script src="js/herd.js?v=16"></script>
 <script src="js/config.js?v=49"></script>
 <script src="js/live-camera.js?v=3"></script>
 <script src="js/firebase-public.js?v=42"></script>
@@ -397,8 +413,8 @@ window.addEventListener('error', function (e) {
   }
 }, true);
 </script>
-<script type="module" src="js/firebase.js?v=48"></script>
-<script src="js/app.js?v=76"></script>
+<script type="module" src="js/firebase.js?v=49"></script>
+<script src="js/app.js?v=77"></script>
 <script src="js/admin.js?v=47"></script>
 </body>
 </html>

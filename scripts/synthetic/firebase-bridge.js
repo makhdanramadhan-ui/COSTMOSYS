@@ -338,7 +338,19 @@
     for (const d of (dates || [])) if (all[d]) out[d] = all[d];
     return out;
   }
-  window.SCSFirebase = { connect, login, logout, getIdToken, readHerdDaysRange, pushControl, pushOverride, pushEvent, subscribeUsers, saveUser, createUser, removeUserAccess, now: nowMs };
+  async function readTelemetryLogsRange(startMs, endMs) {
+    need('monitor');
+    const rows = [];
+    const step = 300000;
+    const from = Math.max(startMs, nowMs() - 7 * 86400e3);
+    const to = Math.min(endMs, nowMs());
+    for (let t = from; t <= to; t += step) {
+      const raw = sample(t);
+      if (raw) rows.push(SCSTelemetry.logRow(raw));
+    }
+    return rows;
+  }
+  window.SCSFirebase = { connect, login, logout, getIdToken, readHerdDaysRange, readTelemetryLogsRange, pushControl, pushOverride, pushEvent, subscribeUsers, saveUser, createUser, removeUserAccess, now: nowMs };
   window.SCS_SYNTHETIC = { scenario, liveBaseUrl: '', accounts: Object.keys(accounts), advance(seconds){
     if(!Number.isFinite(seconds)||seconds<0||seconds>86400)throw new Error('Rentang waktu sintetis tidak valid.');
     if(frozenClock!==null)frozenClock+=seconds*1000;else clockOffset+=seconds*1000;
