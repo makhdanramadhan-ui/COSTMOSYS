@@ -1831,7 +1831,7 @@ function applyAccessView(){
   $('adminNav').hidden=$('profileAdmin').hidden=$('otaNav').hidden=!admin;
   $('profileRole').textContent=admin?'Admin':accessState?.enabled?'User':'Akses belum aktif';
   document.querySelectorAll('[data-permission]').forEach(n=>{n.hidden=!loading&&!hasAccess(n.dataset.permission);});
-  document.querySelectorAll('.side-link').forEach(n=>{if(n.dataset.page!=='admin'&&n.dataset.page!=='ota')n.hidden=!loading&&n.dataset.page!=='dash'&&!monitor;});
+  document.querySelectorAll('.side-link[data-page]').forEach(n=>{if(n.dataset.page!=='admin'&&n.dataset.page!=='ota')n.hidden=!loading&&n.dataset.page!=='dash'&&!monitor;});
   $('accessNotice').textContent=accessState?.enabled?'Akun ini belum memiliki izin Kandang A. Hubungi Admin.':'Akses Kandang A belum aktif. Hubungi Admin untuk mendapatkan izin.';
   if(!loading&&((selectedPage==='admin'||selectedPage==='ota')&&!admin || ['log','event','herd'].includes(selectedPage)&&!monitor))selectedPage='dash';
   document.querySelectorAll('main.container > section').forEach(n=>{
@@ -1842,7 +1842,7 @@ function applyAccessView(){
     n.hidden=!permitted || (!!n.dataset.page&&n.dataset.page!==selectedPage);
     n.style.display=n.hidden?'none':'';
   });
-  document.querySelectorAll('.side-link').forEach(b=>{b.classList.toggle('active',b.dataset.page===selectedPage);if(b.dataset.page===selectedPage)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
+  document.querySelectorAll('.side-link[data-page]').forEach(b=>{b.classList.toggle('active',b.dataset.page===selectedPage);if(b.dataset.page===selectedPage)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
   if(fbConnected){document.title=`${PAGE_TITLES[selectedPage]} — COSTMOSYS`;$('pageBreadcrumb').textContent=PAGE_TITLES[selectedPage];}
   syncHerdExportControls();
   syncLogExportControls();
@@ -1866,7 +1866,7 @@ function showPage(p){
       s.style.display = 'none';
     }
   });
-  document.querySelectorAll('.side-link').forEach((b) => { b.classList.toggle('active', b.dataset.page === p); if(b.dataset.page===p) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current'); });
+  document.querySelectorAll('.side-link[data-page]').forEach((b) => { b.classList.toggle('active', b.dataset.page === p); if(b.dataset.page===p) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current'); });
   applyAccessView();
   document.title = `${PAGE_TITLES[p]} — COSTMOSYS`;
   if(fbConnected)try { localStorage.setItem('scs_page', p); } catch {}
@@ -1910,7 +1910,7 @@ $('confirmYes').onclick = () => closeConfirm(true);
 $('confirmAlt').onclick = () => closeConfirm('alt');
 $('confirmNo').onclick = () => closeConfirm(false);
 $('confirmOverlay').addEventListener('pointerdown', (e) => { if (e.target === $('confirmOverlay')) closeConfirm(false); });
-document.querySelectorAll('.side-link').forEach((b) => { b.addEventListener('click', () => showPage(b.dataset.page)); });
+document.querySelectorAll('.side-link[data-page]').forEach((b) => { b.addEventListener('click', () => showPage(b.dataset.page)); });
 const formatLiveTime = ts => new Date(ts).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).replace(/\./g, ':') + ' WIB';
 function renderLiveCam(state){
   latestLiveCamStatus = state?.status || null;

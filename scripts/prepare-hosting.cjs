@@ -1,8 +1,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
-const assets = ['index.html','css/style.css','js/core.js','js/control.js','js/telemetry.js','js/herd.js','js/config.js',
-  'js/live-camera.js','js/firebase-public.js','js/firebase.js','js/app.js','js/access.js','js/admin.js','js/ota.js','js/i18n.js','assets/farm-scene.svg'];
+const assets = ['index.html','manifest.webmanifest','sw.js','css/style.css','js/core.js','js/control.js','js/telemetry.js','js/herd.js','js/config.js',
+  'js/live-camera.js','js/firebase-public.js','js/firebase.js','js/app.js','js/access.js','js/admin.js','js/ota.js','js/pwa.js','js/i18n.js',
+  'assets/farm-scene.svg','assets/icon-192.png','assets/icon-512.png','assets/apple-touch-icon.png'];
 const output = path.join(root,'public');
 fs.mkdirSync(output,{recursive:true});
 function check(dir){
@@ -17,9 +18,11 @@ function check(dir){
 check(output);
 for (const asset of assets){
   const source=path.join(root,asset), target=path.join(output,asset);
-  const text=fs.readFileSync(source,'utf8');
-  if (/\b(?:DATABASE_SECRET|WIFI_PASSWORD)\b|\bpassword\s*:\s*['"][^'"]+['"]/i.test(text))
-    throw new Error('Credential-like literal in public asset: '+asset);
+  if (!asset.endsWith('.png')) {
+    const text=fs.readFileSync(source,'utf8');
+    if (/\b(?:DATABASE_SECRET|WIFI_PASSWORD)\b|\bpassword\s*:\s*['"][^'"]+['"]/i.test(text))
+      throw new Error('Credential-like literal in public asset: '+asset);
+  }
   fs.mkdirSync(path.dirname(target),{recursive:true});
   fs.copyFileSync(source,target);
 }

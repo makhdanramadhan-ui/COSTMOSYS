@@ -1,0 +1,35 @@
+{
+  "id": "/",
+  "name": "COSTMOSYS — Cow Stress Monitoring System",
+  "short_name": "COSTMOSYS",
+  "description": "Ruang kendali iklim kandang, monitoring sensor, aktivitas sapi, dan sprinkler otomatis.",
+  "lang": "id",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#252d3a",
+  "theme_color": "#252d3a",
+  "categories": ["utilities", "productivity"],
+  "icons": [
+    {
+      "src": "/assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

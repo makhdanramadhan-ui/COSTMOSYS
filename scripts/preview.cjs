@@ -2,10 +2,11 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
-const assets = new Set(['index.html', 'css/style.css',
-  'assets/farm-scene.svg', 'js/core.js', 'js/control.js', 'js/telemetry.js', 'js/herd.js', 'js/config.js',
-  'js/live-camera.js', 'js/firebase-public.js', 'js/firebase.js', 'js/app.js', 'js/access.js', 'js/admin.js']);
-const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml' };
+const assets = new Set(['index.html', 'manifest.webmanifest', 'sw.js', 'css/style.css',
+  'assets/farm-scene.svg', 'assets/icon-192.png', 'assets/icon-512.png', 'assets/apple-touch-icon.png',
+  'js/core.js', 'js/control.js', 'js/telemetry.js', 'js/herd.js', 'js/config.js',
+  'js/live-camera.js', 'js/firebase-public.js', 'js/firebase.js', 'js/app.js', 'js/access.js', 'js/admin.js', 'js/ota.js', 'js/pwa.js', 'js/i18n.js']);
+const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const port = Number(process.env.PORT || 8765);
 const server = http.createServer((req, res) => {
   if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405); res.end(); return; }
@@ -15,7 +16,9 @@ const server = http.createServer((req, res) => {
   if (!assets.has(asset)) { res.writeHead(404); res.end('Not found'); return; }
   fs.readFile(path.join(root, asset), (error, data) => {
     if (error) { res.writeHead(500); res.end('Asset unavailable'); return; }
-    res.writeHead(200, { 'Content-Type': `${types[path.extname(asset)]}; charset=utf-8`,
+    const ext = path.extname(asset);
+    const ct = ext === '.png' ? types[ext] : `${types[ext]}; charset=utf-8`;
+    res.writeHead(200, { 'Content-Type': ct,
       'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "frame-ancestors 'none'" });
     res.end(req.method === 'HEAD' ? undefined : data);

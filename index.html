@@ -4,13 +4,19 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#252d3a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="COSTMOSYS" />
   <meta name="description" content="COSTMOSYS (Cow Stress Monitoring System) — ruang kendali iklim kandang, monitoring sensor, dan sprinkler." />
   <title>Memuat — COSTMOSYS</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23252d3a'/%3E%3Cpath d='M14 29 32 14l18 15v21H14Z' fill='none' stroke='%23ffad78' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M26 50V35h12v15' fill='none' stroke='%23edf2fa' stroke-width='4'/%3E%3C/svg%3E" />
   <script>
   try { document.documentElement.dataset.theme = localStorage.getItem('scs_theme') === 'dark' ? 'dark' : 'light'; } catch {}
   </script>
-  <link rel="stylesheet" href="css/style.css?v=76" />
+  <link rel="stylesheet" href="css/style.css?v=77" />
 </head>
 <body>
 <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -92,6 +98,7 @@
       <button class="side-link" data-page="herd"><svg class="icon"><use href="#i-activity"/></svg> Aktivitas Sapi</button>
       <button id="adminNav" class="side-link" data-page="admin" hidden><svg class="icon"><use href="#i-settings"/></svg> Dashboard Admin</button>
       <button id="otaNav" class="side-link" data-page="ota" hidden><svg class="icon"><use href="#i-upload"/></svg> Upload Firmware OTA</button>
+      <button id="pwaInstallBtn" class="side-link side-install" type="button"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg> <span class="pwa-btn-label">Unduh Aplikasi COSTMOSYS</span></button>
     </nav>
     <div class="sidebar-bottom">
       <div class="sidebar-account"><span class="account-avatar" id="accountAvatar">P</span><div><b id="accountName">Pengelola</b><span id="accountEmail">Akun terautentikasi</span></div></div>
@@ -453,6 +460,8 @@
 
   <dialog id="deleteUserDialog" class="delete-user-dialog" aria-labelledby="deleteUserTitle" aria-describedby="deleteUserDescription"><form method="dialog"><div class="delete-dialog-heading"><span class="admin-panel-icon"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg></span><h2 id="deleteUserTitle">Hapus akses akun?</h2></div><p id="deleteUserTarget" class="delete-user-target"></p><p id="deleteUserDescription">Akun akan hilang dari daftar COSTMOSYS dan seluruh akses kandang dicabut. Identitas Firebase Auth tetap ada; hapus lewat Firebase Console jika ingin menghapus permanen atau memakai email ini kembali.</p><p class="delete-user-note">Tindakan ini tidak mematikan sprinkler yang sedang menyala.</p><div class="delete-user-buttons"><button id="cancelDeleteUser" class="btn" value="cancel" autofocus>Batal</button><button id="confirmDeleteUser" class="btn red" value="delete">Hapus akses</button></div></form></dialog>
 
+  <dialog id="pwaInstallDialog" class="delete-user-dialog pwa-dialog" aria-labelledby="pwaDialogTitle" aria-describedby="pwaInstallStatus"><div class="delete-dialog-heading"><span class="admin-panel-icon"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg></span><div><h2 id="pwaDialogTitle">Unduh Aplikasi COSTMOSYS</h2><span id="pwaPlatformBadge" class="pwa-platform-badge">Android · iOS · Desktop</span></div></div><p id="pwaInstallStatus" class="pwa-install-status"></p><ol id="pwaInstallSteps" class="pwa-install-steps"></ol><p class="delete-user-note">Mendukung Android, iOS/iPadOS, Windows, macOS, dan Linux tanpa toko aplikasi.</p><div class="delete-user-buttons"><button id="pwaDialogInstallBtn" class="btn blue" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg> Instal sekarang</button><button id="pwaDialogCloseBtn" class="btn" type="button" autofocus>Tutup</button></div></dialog>
+
   <div id="confirmOverlay" class="confirm-overlay" hidden><div class="confirm-box" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMsg"><div id="confirmTitle">Yakin?</div><div id="confirmMsg" class="hint"></div><div class="confirm-actions"><button id="confirmNo" class="btn">Batal</button><button id="confirmAlt" class="btn" hidden></button><button id="confirmYes" class="btn red">Ya, hapus</button></div></div></div>
   <div id="autoSetupOverlay" class="auto-setup-overlay" hidden><div id="autoSetupBox" class="auto-setup-box" role="dialog" aria-modal="true" aria-labelledby="controlTitle" aria-describedby="controlHint"></div></div>
 </div>
@@ -479,9 +488,10 @@ window.addEventListener('error', function (e) {
 }, true);
 </script>
 <script type="module" src="js/firebase.js?v=49"></script>
-<script src="js/app.js?v=78"></script>
+<script src="js/app.js?v=79"></script>
 <script src="js/admin.js?v=47"></script>
 <script src="js/ota.js?v=1"></script>
-<script src="js/i18n.js?v=1"></script>
+<script src="js/pwa.js?v=1"></script>
+<script src="js/i18n.js?v=2"></script>
 </body>
 </html>
