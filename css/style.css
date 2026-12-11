@@ -1167,3 +1167,12 @@ button.btn, a.btn { transition: color 260ms ease, background-color 260ms ease, b
 @media (max-width: 540px) {
   .ota-bridge-card, .ota-card { padding: 16px; }
 }
+
+.auth-entry-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.lang-switch { display: inline-flex; align-items: center; padding: 3px; border-radius: 10px; border: 1px solid var(--card-edge, var(--line)); background: var(--card2); box-shadow: var(--neu-in-sm); gap: 2px; flex-shrink: 0; }
+.lang-btn { appearance: none; border: 0; background: transparent; color: var(--muted); font: 700 12px/1 var(--font, inherit); letter-spacing: .04em; min-width: 34px; min-height: 36px; padding: 0 9px; border-radius: 7px; cursor: pointer; transition: background-color var(--feedback) ease, color var(--feedback) ease, box-shadow var(--feedback) ease; }
+.lang-btn:hover:not(.active) { color: var(--txt); }
+.lang-btn.active { background: var(--card); color: var(--txt); box-shadow: var(--neu-out-sm); }
+@media (max-width: 540px) {
+  .lang-btn { min-width: 30px; min-height: 34px; padding: 0 7px; font-size: 11.5px; }
+}

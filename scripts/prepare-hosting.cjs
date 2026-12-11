@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const assets = ['index.html','css/style.css','js/core.js','js/control.js','js/telemetry.js','js/herd.js','js/config.js',
-  'js/live-camera.js','js/firebase-public.js','js/firebase.js','js/app.js','js/access.js','js/admin.js','js/ota.js','assets/farm-scene.svg'];
+  'js/live-camera.js','js/firebase-public.js','js/firebase.js','js/app.js','js/access.js','js/admin.js','js/ota.js','js/i18n.js','assets/farm-scene.svg'];
 const output = path.join(root,'public');
 fs.mkdirSync(output,{recursive:true});
 function check(dir){

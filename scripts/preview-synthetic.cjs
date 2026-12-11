@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const assets = new Set(['index.html', 'css/style.css', 'assets/farm-scene.svg', 'js/core.js', 'js/control.js', 'js/telemetry.js', 'js/herd.js', 'js/config.js',
-  'js/live-camera.js', 'js/firebase-public.js', 'js/app.js', 'js/access.js', 'js/admin.js', 'js/ota.js']);
+  'js/live-camera.js', 'js/firebase-public.js', 'js/app.js', 'js/access.js', 'js/admin.js', 'js/ota.js', 'js/i18n.js']);
 const bridge = path.join(__dirname, 'synthetic', 'firebase-bridge.js');
 const liveFrames = [1, 2].map(n => fs.readFileSync(path.join(__dirname, 'synthetic', `live-frame-${n}.jpg`)));
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml' };
