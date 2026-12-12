@@ -305,7 +305,7 @@
             <span class="metric-icon sage"><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg></span>
             <div>
               <h2 id="herdPostureTitle">Postur sapi</h2>
-              <span class="metric-source">Jendela pengamatan terbaru</span>
+              <span id="herdPostureSource" class="metric-source">Jendela pengamatan terbaru</span>
             </div>
           </div>
           <div class="herd-posture-values">
@@ -320,20 +320,20 @@
           </div>
           <div id="herdPosturePill" class="status-pill neutral">MEMERIKSA UMPAN</div>
           <p id="herdPostureDetail" class="cond-detail">Memeriksa umpan pengamatan…</p>
-          <p class="cond-note">Rata-rata pada jendela pengamatan terbaru, bukan penjumlahan nilai maksimum per frame.</p>
+          <p class="cond-note">Kamera langsung menghitung sapi yang terlihat. Jendela pengamatan menampilkan rata-rata.</p>
         </article>
         <article id="herdPersonCard" class="card herd-person-card" aria-labelledby="herdPersonTitle">
           <div class="metric-heading">
             <span class="metric-icon cool"><svg class="icon" aria-hidden="true"><use href="#i-person"/></svg></span>
             <div>
               <h2 id="herdPersonTitle">Orang di kandang</h2>
-              <span class="metric-source">Jendela pengamatan terbaru</span>
+              <span id="herdPersonSource" class="metric-source">Jendela pengamatan terbaru</span>
             </div>
           </div>
           <div class="avg-value no-data"><span id="herdPersonCount">—</span><span class="unit">orang</span></div>
           <div id="herdPersonPill" class="status-pill neutral">MEMERIKSA UMPAN</div>
           <p id="herdPersonDetail" class="cond-detail">Memeriksa umpan pengamatan…</p>
-          <p class="cond-note">Tidak ada deteksi orang bukan bukti tidak ada orang. Jendela lebih lama dari 3 menit ditandai tidak terbaru.</p>
+          <p class="cond-note">Nol berarti kamera tidak mendeteksi orang, bukan jaminan kandang kosong.</p>
         </article>
         <div id="herdZones" class="herd-zones" aria-label="Durasi per zona"></div>
       </section>
@@ -488,10 +488,10 @@ window.addEventListener('error', function (e) {
 }, true);
 </script>
 <script type="module" src="js/firebase.js?v=49"></script>
-<script src="js/app.js?v=79"></script>
+<script src="js/app.js?v=80"></script>
 <script src="js/admin.js?v=47"></script>
 <script src="js/ota.js?v=1"></script>
 <script src="js/pwa.js?v=1"></script>
-<script src="js/i18n.js?v=2"></script>
+<script src="js/i18n.js?v=3"></script>
 </body>
 </html>

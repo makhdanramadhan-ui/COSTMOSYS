@@ -382,6 +382,37 @@ function syncHerdExportControls(){
   if ($('btnExportHerd')) $('btnExportHerd').disabled = !fbConnected || !hasAccess('monitor') || exportingHerd;
 }
 const formatHerdWindowRange = (startTs, endTs, ageMs) => `Jendela ${formatShortHm(startTs)}–${formatShortHm(endTs)} WIB (${formatAge(ageMs)}).`;
+function currentCamera(){
+  const status = latestLiveCamStatus;
+  if (!fbConnected || !hasAccess('monitor') || !status?.cameraConnected || !status.lastFrameTs) return null;
+  const age = (window.SCSFirebase?.now() || Date.now()) - status.lastFrameTs;
+  return age >= -5000 && age <= 15000 ? status : null;
+}
+function renderCameraCounts(state){
+  const camera = currentCamera();
+  const counts = camera?.counts;
+  const posture = counts?.cow_standing != null && counts.cow_lying != null;
+  const people = counts?.person != null;
+  const stamp = camera && formatLiveTime(camera.lastFrameTs);
+  function show(id, value){
+    const el = $(id);
+    el.textContent = String(value);
+    el.parentElement.classList.remove('no-data');
+  }
+  $('herdPostureSource').textContent = posture ? 'Kamera langsung' : 'Jendela pengamatan terbaru';
+  $('herdPersonSource').textContent = people ? 'Kamera langsung' : 'Jendela pengamatan terbaru';
+  if (posture){
+    show('herdStandingCount', counts.cow_standing);
+    show('herdLyingCount', counts.cow_lying);
+    setPill('herdPosturePill', 'KAMERA LIVE', 'normal');
+    $('herdPostureDetail').textContent = stamp;
+  } else renderHerdPosture(state);
+  if (people){
+    show('herdPersonCount', counts.person);
+    setPill('herdPersonPill', 'KAMERA LIVE', 'normal');
+    $('herdPersonDetail').textContent = stamp;
+  } else renderHerdPerson(state);
+}
 function renderHerdPosture(state){
   const standEl = $('herdStandingCount'), lieEl = $('herdLyingCount'), detailEl = $('herdPostureDetail');
   if (!standEl || !lieEl || !detailEl) return;
@@ -530,7 +561,7 @@ function renderCowStalls(state, dayKey){
     roster: COW_ROSTER,
     herdView: state === 'fresh' || state === 'stale' ? herdView : null,
     dayKey,
-    liveStatus: latestLiveCamStatus,
+    liveStatus: currentCamera(),
     telemetry: { online: sensorView.online, s: sensorView.s, h: sensorView.h, ts: sensorView.ts },
     sensorLogs: logs,
     nowMs
@@ -554,7 +585,7 @@ function renderCowStalls(state, dayKey){
     });
   };
   const beratCount = summary.cows.filter(c => c.category === 'Indikasi Berat').length;
-  if (state === 'checking') {
+  if (state === 'checking' && !summary.hasStallData) {
     setStallBadges([['MEMERIKSA UMPAN', 'neutral']]);
     empty.textContent = 'Memeriksa umpan pengamatan…';
     empty.hidden = false;
@@ -660,7 +691,7 @@ function renderHerd(){
   const texts = {
     checking: ['MEMERIKSA UMPAN', 'Memeriksa umpan aktivitas…'],
     error: ['UMPAN TIDAK TERBACA', 'Umpan aktivitas tidak dapat dibaca. Periksa koneksi atau izin akun. Tidak ada data yang ditampilkan.'],
-    empty: ['BELUM ADA UMPAN', 'Belum ada pengamatan zona dari kamera. Penerbit umpan belum aktif, sehingga halaman ini kosong. Kosong bukan berarti sapi tidak aktif atau kondisi normal.'],
+    empty: ['BELUM ADA UMPAN', 'Riwayat pengamatan zona belum tersedia. Hitungan kamera langsung ditampilkan terpisah.'],
     stale: ['UMPAN LAMA', 'Pengamatan terakhir lebih tua dari 24 jam. Data di bawah adalah catatan lama, bukan kondisi sekarang.'],
     fresh: ['UMPAN TERKINI', 'Durasi di bawah hanya mencakup rentang video yang benar-benar diproses, bukan seluruh hari.']
   }[state];
@@ -669,12 +700,13 @@ function renderHerd(){
   const live = state === 'fresh' || state === 'stale';
   const meta = $('herdMeta'), controls = $('herdControls'), zones = $('herdZones'), select = $('herdDay');
   meta.hidden = controls.hidden = !live;
+  renderCameraCounts(state);
   zones.replaceChildren();
   meta.replaceChildren();
   document.querySelectorAll('.herd-quality').forEach(n => n.remove());
   if (!live){
     select.replaceChildren(); selectedHerdDay = null;
-    renderHerdPosture(state); renderHerdPerson(state); renderCowStalls(state, null); syncHerdExportControls();
+    renderCowStalls(state, null); syncHerdExportControls();
     return;
   }
   const days = herdView.days.filter(d => Object.keys(d.zones).length).slice().reverse();
@@ -682,8 +714,6 @@ function renderHerd(){
   if (!days.some(d => d.day === selectedHerdDay) && days.length) selectedHerdDay = days[0].day;
   select.replaceChildren(...days.map(d => { const o = document.createElement('option'); o.value = d.day; o.textContent = `${d.day} · ${d.segments} rekaman`; return o; }));
   select.value = selectedHerdDay;
-  renderHerdPosture(state);
-  renderHerdPerson(state);
   renderCowStalls(state, selectedHerdDay);
   syncHerdExportControls();
   syncLogExportControls();
@@ -1938,7 +1968,11 @@ function renderLiveCam(state){
   $('liveCamCounts').textContent = parts.countsText;
   $('liveCamFps').textContent = parts.fpsText;
   $('liveCamUpdated').textContent = parts.updatedText;
-  if (selectedPage === 'herd') renderCowStalls(herdState(), selectedHerdDay);
+  if (selectedPage === 'herd'){
+    const feed = herdState();
+    renderCameraCounts(feed);
+    renderCowStalls(feed, selectedHerdDay);
+  }
 }
 var liveCamController = SCSLiveCamera.createController({
   baseUrl: () => window.SCS_SYNTHETIC?.liveBaseUrl ?? LIVE_CAMERA_BASE_URL,

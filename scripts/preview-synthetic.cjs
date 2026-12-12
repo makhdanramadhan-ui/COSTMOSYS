@@ -95,7 +95,7 @@ const server = http.createServer((req, res) => {
         ok: connected,
         fps: connected ? 4.5 : 0,
         analysedFps: connected ? 1.0 : 0,
-        counts: connected ? { cow_standing: 3, cow_lying: 2, person: 1 } : { cow_standing: 0, cow_lying: 0, person: 0 },
+        counts: connected ? { cow_standing: 5, cow_lying: 4, person: 0 } : { cow_standing: 0, cow_lying: 0, person: 0 },
         stalls: connected ? { S01: 'standing', S02: 'lying', S03: 'standing', S05: 'standing', S06: 'lying', S07: 'standing', S08: 'lying', S09: 'standing', S10: 'lying' } : {},
         cameraConnected: connected,
         lastFrameTs: liveMode === 'starting' ? 0 : (connected ? now : now - 30000),
