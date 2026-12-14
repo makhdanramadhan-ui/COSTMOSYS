@@ -900,31 +900,35 @@
       medianLyingShare = eligibleShares.length % 2 ? eligibleShares[mid] : (eligibleShares[mid - 1] + eligibleShares[mid]) / 2;
     }
 
+    const observedPosture = id => {
+      if (!hasFeed) return 'no_feed';
+      if (!hasStallData) return 'no_stall_data';
+      if (isStale) return 'stale';
+      if (liveActive) {
+        const rawP = liveStalls[id];
+        return rawP === 'standing' || rawP === 'cow_standing' ? 'standing' : (rawP === 'lying' || rawP === 'cow_lying' ? 'lying' : 'unobserved');
+      }
+      if (isHistoryDay) {
+        const st = dayStalls[id];
+        return st && (st.latestPosture === 'standing' || st.latestPosture === 'lying') ? st.latestPosture : 'unobserved';
+      }
+      const lwSt = lw?.stalls?.[id];
+      const rawP = lwSt && (lwSt.latestPosture === 'standing' || lwSt.latestPosture === 'lying') ? lwSt.latestPosture : 'unobserved';
+      const stallLastSeen = lwSt && finite(lwSt.lastSeenTs) && lwSt.lastSeenTs > 0 ? lwSt.lastSeenTs : 0;
+      const stallAgeMs = stallLastSeen > 0 ? nowMs - stallLastSeen : null;
+      const stallStale = rawP !== 'unobserved' && stallAgeMs !== null && (stallAgeMs > PERSON_STALE_AFTER_MS || stallAgeMs < -600000);
+      return stallStale ? 'stale' : rawP;
+    };
+    const observed = Object.fromEntries(roster.map(entry => [entry.id, observedPosture(entry.id)]));
+
     const cows = roster.map(entry => {
       const id = entry.id;
       const stallLabel = entry.label || `Sapi ${Number(id.slice(1))}`;
       const displayName = (typeof entry.name === 'string' && entry.name.trim()) ? entry.name.trim() : stallLabel;
       const { tempC, rhPct, thi, climateMode } = climates[entry.climateGroup];
 
-      let posture = 'unobserved';
-      if (!hasFeed) posture = 'no_feed';
-      else if (!hasStallData) posture = 'no_stall_data';
-      else if (isStale) posture = 'stale';
-      else if (liveActive) {
-        const rawP = liveStalls[id];
-        posture = rawP === 'standing' || rawP === 'cow_standing' ? 'standing' : (rawP === 'lying' || rawP === 'cow_lying' ? 'lying' : 'unobserved');
-      } else if (isHistoryDay) {
-        const st = dayStalls[id];
-        posture = st && (st.latestPosture === 'standing' || st.latestPosture === 'lying') ? st.latestPosture : 'unobserved';
-      } else {
-        const lwSt = lw?.stalls?.[id];
-        const rawP = lwSt && (lwSt.latestPosture === 'standing' || lwSt.latestPosture === 'lying') ? lwSt.latestPosture : 'unobserved';
-        const stallLastSeen = lwSt && finite(lwSt.lastSeenTs) && lwSt.lastSeenTs > 0 ? lwSt.lastSeenTs : 0;
-        const stallAgeMs = stallLastSeen > 0 ? nowMs - stallLastSeen : null;
-        const stallStale = rawP !== 'unobserved' && stallAgeMs !== null && (stallAgeMs > PERSON_STALE_AFTER_MS || stallAgeMs < -600000);
-        posture = stallStale ? 'stale' : rawP;
-      }
-      const postureInferred = posture === 'unobserved';
+      let posture = observed[id];
+      const postureInferred = posture === 'unobserved' && Boolean(entry.occludedBy) && observed[entry.occludedBy] === 'standing';
       if (postureInferred) posture = 'lying';
 
       const st = dayStalls[id] || null;
@@ -951,6 +955,8 @@
         category = 'Menunggu data petak';
       } else if (posture === 'stale') {
         category = 'Data Lama';
+      } else if (posture === 'unobserved') {
+        category = 'Tidak terdeteksi';
       } else if (climateMode === 'none') {
         category = isHistoryDay ? 'Tanpa data sensor' : 'Menunggu sensor';
       } else {
