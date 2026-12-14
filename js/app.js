@@ -472,8 +472,7 @@ function renderCowStallDetail(cow, summary) {
   const postureText = cow.posture === 'standing' ? 'Berdiri'
     : cow.posture === 'lying' ? 'Berbaring'
     : cow.posture === 'stale' ? 'Data lama'
-    : cow.posture === 'no_feed' ? 'Belum ada umpan'
-    : 'Kurang terlihat';
+    : 'Belum ada umpan';
   const sourceText = summary.postureSource === 'live' ? 'Kamera live'
     : summary.postureSource === 'history' ? `Rekaman ${summary.day}`
     : summary.postureSource === 'herd' ? 'Jendela pengamatan terbaru'
@@ -623,11 +622,10 @@ function renderCowStalls(state, dayKey){
     card.className = 'cow-stall-card';
     card.dataset.stallId = cow.id;
     card.dataset.tone = cow.tone;
-    const seen = cow.posture === 'standing' || cow.posture === 'lying';
-    const visibilityText = seen
-      ? (cow.posture === 'standing' ? 'Terlihat · Berdiri' : 'Terlihat · Berbaring')
-      : (cow.posture === 'unobserved' ? cow.category : '');
-    if (visibilityText) card.dataset.visibility = seen ? 'seen' : 'unseen';
+    const visibilityText = cow.posture === 'standing' ? 'Terlihat · Berdiri'
+      : cow.posture === 'lying' ? (cow.postureInferred ? 'Berbaring' : 'Terlihat · Berbaring')
+      : '';
+    if (visibilityText) card.dataset.visibility = 'seen';
     const isSelected = selectedStallId === cow.id;
     card.setAttribute('aria-pressed', String(isSelected));
     card.setAttribute('aria-controls', 'cowStallDetail');

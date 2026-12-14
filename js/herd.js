@@ -924,6 +924,8 @@
         const stallStale = rawP !== 'unobserved' && stallAgeMs !== null && (stallAgeMs > PERSON_STALE_AFTER_MS || stallAgeMs < -600000);
         posture = stallStale ? 'stale' : rawP;
       }
+      const postureInferred = posture === 'unobserved';
+      if (postureInferred) posture = 'lying';
 
       const st = dayStalls[id] || null;
       const observedS = st ? r1(st.observedS) : 0;
@@ -949,8 +951,6 @@
         category = 'Menunggu data petak';
       } else if (posture === 'stale') {
         category = 'Data Lama';
-      } else if (posture === 'unobserved') {
-        category = 'Kurang Terlihat';
       } else if (climateMode === 'none') {
         category = isHistoryDay ? 'Tanpa data sensor' : 'Menunggu sensor';
       } else {
@@ -967,6 +967,7 @@
         stallLabel,
         displayName,
         posture,
+        postureInferred,
         score,
         category,
         tone,

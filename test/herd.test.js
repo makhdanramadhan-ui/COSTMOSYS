@@ -734,9 +734,10 @@ test('computeCowStalls computes scores, handles dead channels, offline sensor, h
   assert.equal(byId.S03.category, 'Indikasi Ringan');
   assert.equal(byId.S01.category, 'Indikasi Ringan');
   assert.equal(byId.S09.category, 'Indikasi Berat');
-  assert.equal(byId.S04.posture, 'unobserved');
-  assert.equal(byId.S04.category, 'Kurang Terlihat');
-  assert.equal(byId.S04.score, null);
+  assert.equal(byId.S04.posture, 'lying');
+  assert.equal(byId.S04.postureInferred, true);
+  assert.equal(byId.S02.postureInferred, false);
+  assert.notEqual(byId.S04.score, null);
   assert.equal(byId.S09.flagged, true);
 
   const liveOverride = H.computeCowStalls({
