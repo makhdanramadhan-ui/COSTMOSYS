@@ -54,11 +54,17 @@ constexpr uint32_t LOG_MS = 30000;
 constexpr uint32_t WIFI_RETRY_MS = 60000;
 constexpr uint32_t WIFI_CONNECT_WINDOW_MS = 20000;
 constexpr uint32_t WIFI_SETUP_WINDOW_MS = 180000;
+constexpr uint16_t FIREBASE_TIMEOUT_MS = 4000;
+constexpr uint32_t WEATHER_REFRESH_MS = 600000;
+constexpr uint32_t WEATHER_MAX_AGE_MS = 3600000;
+constexpr double BARN_LAT = -6.5564717;
+constexpr double BARN_LON = 106.7178346;
+#define OPENWEATHER_KEY "GANTI_OPENWEATHER_KEY"
 constexpr uint8_t MAX_SAVED_WIFI = 3;
 constexpr uint16_t DNS_PORT = 53;
 constexpr uint32_t WIFI_STORE_MAGIC = 0x57464331;
 constexpr uint8_t MAX_SLOTS = 6;
-const char FW_VERSION[] = "3.1.1-final-thi-mac-check";
+const char FW_VERSION[] = "3.2.2-ota-fix";
 constexpr uint8_t CONTROL_POLICY_VERSION = 3;
 constexpr uint8_t CONTROL_CAPABILITY_VERSION = 4;
 
@@ -230,6 +236,19 @@ bool saveCycle(const CycleStored &state) {
 QueueHandle_t receiveQueue, controlQueue, snapshotQueue, eventQueue;
 WiFiClientSecure tls;
 HTTPClient http;
+portMUX_TYPE weatherMux = portMUX_INITIALIZER_UNLOCKED;
+float weatherTemp = NAN, weatherRh = NAN;
+uint32_t weatherAt = 0;
+bool weatherValid = false;
+
+bool weatherReading(float &temp, float &rh) {
+  portENTER_CRITICAL(&weatherMux);
+  bool fresh = weatherValid && uint32_t(millis() - weatherAt) <= WEATHER_MAX_AGE_MS;
+  temp = weatherTemp;
+  rh = weatherRh;
+  portEXIT_CRITICAL(&weatherMux);
+  return fresh;
+}
 LiquidCrystal_I2C *lcd = nullptr;
 bool lcdReady = false;
 uint32_t lastLcdUpdate = 0;
@@ -259,8 +278,8 @@ bool prevFbConnectedLcd = false;
 void writeLcdRows(const char *r0, const char *r1) {
   if (!lcdReady || !lcd) return;
   if (otaInProgress) {
-    writeLcdRows("OTA Update...", "Jangan matikan!");
-    return;
+    r0 = "OTA Update...";
+    r1 = "Jangan matikan!";
   }
   char row0[17], row1[17];
   snprintf(row0, 17, "%-16.16s", r0);
@@ -450,12 +469,14 @@ void serviceLcd(const Snapshot &state) {
     lcdPeriodicAt = now;
   }
 
-  formatLcdRows(
-    state.avg, state.validCount > 0 && isfinite(state.avg),
-    state.humidityAvg, state.humidityValidCount > 0 && isfinite(state.humidityAvg),
-    state.thi, isfinite(state.thi),
-    row0, row1
-  );
+  float avg = state.avg, rh = state.humidityAvg, wxTemp, wxRh;
+  bool avgOk = state.validCount > 0 && isfinite(avg), rhOk = state.humidityValidCount > 0 && isfinite(rh);
+  if ((!avgOk || !rhOk) && weatherReading(wxTemp, wxRh)) {
+    if (!avgOk) { avg = wxTemp; avgOk = true; }
+    if (!rhOk) { rh = wxRh; rhOk = true; }
+  }
+  float thi = avgOk && rhOk ? aggregateThi(avg, rh) : NAN;
+  formatLcdRows(avg, avgOk, rh, rhOk, thi, isfinite(thi), row0, row1);
   writeLcdRows(row0, row1);
 }
 
@@ -770,10 +791,10 @@ String devPath(const char *leaf) {
   return String(DATABASE_URL) + "/devices/" + DEVICE_ID + "/" + leaf + ".json?auth=" + DATABASE_SECRET;
 }
 
-bool fbWrite(const char *path, const String &payload, bool post = false) {
+bool fbRequest(const char *path, const String &payload, bool post) {
   if (WiFi.status() != WL_CONNECTED) return false;
-  http.setConnectTimeout(10000);
-  http.setTimeout(10000);
+  http.setConnectTimeout(FIREBASE_TIMEOUT_MS);
+  http.setTimeout(FIREBASE_TIMEOUT_MS);
   http.setReuse(true);
   if (!http.begin(tls, devPath(path))) {
     tls.stop();
@@ -785,18 +806,26 @@ bool fbWrite(const char *path, const String &payload, bool post = false) {
   if (code < 200 || code >= 300) {
     Serial.printf("Firebase %s gagal: %d\n", path, code);
     tls.stop();
-    if (++fbFailStreak >= 2) fbConnectedFlag = false;
     return false;
   }
-  fbFailStreak = 0;
-  fbConnectedFlag = true;
   return true;
+}
+
+bool fbWrite(const char *path, const String &payload, bool post = false) {
+  bool ok = fbRequest(path, payload, post) || (!post && fbRequest(path, payload, post));
+  if (ok) {
+    fbFailStreak = 0;
+    fbConnectedFlag = true;
+  } else if (++fbFailStreak >= 2) {
+    fbConnectedFlag = false;
+  }
+  return ok;
 }
 
 String fbGet(const char *path) {
   if (WiFi.status() != WL_CONNECTED) return "";
-  http.setConnectTimeout(10000);
-  http.setTimeout(10000);
+  http.setConnectTimeout(FIREBASE_TIMEOUT_MS);
+  http.setTimeout(FIREBASE_TIMEOUT_MS);
   http.setReuse(true);
   if (!http.begin(tls, devPath(path))) {
     tls.stop();
@@ -814,6 +843,35 @@ String fbGet(const char *path) {
     fbConnectedFlag = true;
   }
   return body;
+}
+
+void fetchWeather() {
+  WiFiClient plain;
+  HTTPClient wx;
+  char url[192];
+  snprintf(url, sizeof(url), "http://api.openweathermap.org/data/2.5/weather?lat=%.7f&lon=%.7f&units=metric&appid=%s",
+    BARN_LAT, BARN_LON, OPENWEATHER_KEY);
+  wx.setConnectTimeout(FIREBASE_TIMEOUT_MS);
+  wx.setTimeout(FIREBASE_TIMEOUT_MS);
+  if (!wx.begin(plain, url)) return;
+  int code = wx.GET();
+  String body = code == 200 ? wx.getString() : "";
+  wx.end();
+  if (code != 200) {
+    Serial.printf("OpenWeather gagal: %d\n", code);
+    return;
+  }
+  JsonDocument doc;
+  if (deserializeJson(doc, body)) return;
+  float temp = doc["main"]["temp"] | NAN;
+  float rh = doc["main"]["humidity"] | NAN;
+  if (!isfinite(temp) || !isfinite(rh) || rh < 0 || rh > 100) return;
+  portENTER_CRITICAL(&weatherMux);
+  weatherTemp = temp;
+  weatherRh = rh;
+  weatherAt = millis();
+  weatherValid = true;
+  portEXIT_CRITICAL(&weatherMux);
 }
 
 int64_t measuredTimestamp(uint32_t capturedAt) {
@@ -1293,6 +1351,7 @@ void handleOtaUpload() {
         otaInProgress = false;
       }
     }
+    vTaskDelay(1);
   } else if (upload.status == UPLOAD_FILE_END) {
     if (otaAuthorized && otaInProgress) {
       otaOk = Update.end(true);
@@ -1533,10 +1592,15 @@ void wifiTask(void *) {
 void firebaseTask(void *) {
   tls.setInsecure();
   tls.setHandshakeTimeout(5);
-  uint32_t lastControl = 0, lastTelemetry = 0, lastLog = 0;
+  uint32_t lastControl = 0, lastTelemetry = 0, lastLog = 0, lastWeather = 0;
+  bool weatherTried = false;
   bool wasConnected = false, pendingEvent = false;
   RelayEvent event;
   for (;;) {
+    if (otaInProgress) {
+      vTaskDelay(pdMS_TO_TICKS(200));
+      continue;
+    }
     uint32_t now = millis();
     if (WiFi.status() != WL_CONNECTED) {
       fbConnectedFlag = false;
@@ -1555,8 +1619,19 @@ void firebaseTask(void *) {
       lastLog = now - LOG_MS;
       wasConnected = true;
     }
-    if (uint32_t(now - lastControl) >= CONTROL_MS) {
-      lastControl = now;
+    Snapshot state;
+    if (uint32_t(millis() - lastTelemetry) >= TELEMETRY_MS && xQueuePeek(snapshotQueue, &state, 0) == pdTRUE) {
+      lastTelemetry = millis();
+      sendTelemetry(state);
+    }
+    if (xQueuePeek(snapshotQueue, &state, 0) == pdTRUE && (state.validCount == 0 || state.humidityValidCount == 0) &&
+        (!weatherTried || uint32_t(millis() - lastWeather) >= WEATHER_REFRESH_MS)) {
+      weatherTried = true;
+      lastWeather = millis();
+      fetchWeather();
+    }
+    if (uint32_t(millis() - lastControl) >= CONTROL_MS) {
+      lastControl = millis();
       String body = fbGet("control");
       if (body == "null") createDefaultControl();
       else if (body.length()) {
@@ -1564,11 +1639,6 @@ void firebaseTask(void *) {
         if (parseControl(body, cfg)) xQueueOverwrite(controlQueue, &cfg);
         else Serial.println("Control tidak valid; mempertahankan pengaturan sebelumnya.");
       }
-    }
-    Snapshot state;
-    if (uint32_t(millis() - lastTelemetry) >= TELEMETRY_MS && xQueuePeek(snapshotQueue, &state, 0) == pdTRUE) {
-      lastTelemetry = millis();
-      sendTelemetry(state);
     }
     if (uint32_t(millis() - lastLog) >= LOG_MS && xQueuePeek(snapshotQueue, &state, 0) == pdTRUE) {
       lastLog = millis();
