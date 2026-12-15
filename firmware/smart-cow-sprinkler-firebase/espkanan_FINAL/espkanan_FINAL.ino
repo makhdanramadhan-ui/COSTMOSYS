@@ -52,6 +52,10 @@ constexpr uint32_t TELEMETRY_MS = 2000;
 constexpr uint32_t CONTROL_MS = 5000;
 constexpr uint32_t LOG_MS = 30000;
 constexpr uint32_t WIFI_RETRY_MS = 60000;
+constexpr uint32_t LINK_NOTICE_MS = 1500;
+constexpr uint32_t LINK_ATTEMPT_MS = 5000;
+constexpr uint32_t LINK_COOLDOWN_MS = 10000;
+constexpr uint8_t WIFI_MAX_ATTEMPTS = 5;
 constexpr uint32_t WIFI_CONNECT_WINDOW_MS = 20000;
 constexpr uint32_t WIFI_SETUP_WINDOW_MS = 180000;
 constexpr uint16_t FIREBASE_TIMEOUT_MS = 4000;
@@ -64,7 +68,7 @@ constexpr uint8_t MAX_SAVED_WIFI = 3;
 constexpr uint16_t DNS_PORT = 53;
 constexpr uint32_t WIFI_STORE_MAGIC = 0x57464331;
 constexpr uint8_t MAX_SLOTS = 6;
-const char FW_VERSION[] = "3.2.2-ota-fix";
+const char FW_VERSION[] = "3.3.0-link-retry";
 constexpr uint8_t CONTROL_POLICY_VERSION = 3;
 constexpr uint8_t CONTROL_CAPABILITY_VERSION = 4;
 
@@ -151,6 +155,7 @@ ControlConfig defaultControl();
 void buildSnapshot(Snapshot &out);
 bool parseControl(const String &body, ControlConfig &out);
 void sendTelemetry(const Snapshot &state);
+void writeClimateRows(const Snapshot &state);
 void sendLog(const Snapshot &state);
 void sendStatus(const Snapshot &state);
 bool sendEvent(const RelayEvent &event);
@@ -206,6 +211,9 @@ volatile bool otaLeftSent = false;
 uint16_t otaLeftSeq = 0;
 OtaCmdPacket otaLeftCmd = {};
 volatile bool wifiConnectingFlag = false;
+enum WifiPhase : uint8_t { WIFI_UP, WIFI_NOTICE, WIFI_TRYING, WIFI_COOLDOWN, WIFI_AP_MODE };
+volatile uint8_t wifiPhase = WIFI_UP;
+volatile uint8_t wifiAttempt = 0;
 volatile bool fbConnectedFlag = false;
 volatile uint8_t fbFailStreak = 0;
 uint32_t manualOffNoticeUntil = 0;
@@ -353,9 +361,18 @@ void serviceLcd(const Snapshot &state) {
     lcdBannerUntil = 0;
     prevLeftOnlineLcd = state.leftOnline;
     prevFbConnectedLcd = false;
-    if (wifiConnectingFlag) writeLcdRows("Mencoba konek", "WiFi...");
-    else writeLcdRows("AP Pairing WiFi", "192.168.4.1");
-    return;
+    char attempt[17];
+    snprintf(attempt, sizeof(attempt), "Percobaan %u/%u", unsigned(wifiAttempt), unsigned(WIFI_MAX_ATTEMPTS));
+    switch (wifiPhase) {
+      case WIFI_NOTICE: writeLcdRows("WiFi terputus", attempt); return;
+      case WIFI_TRYING: writeLcdRows("Konek ke WiFi...", attempt); return;
+      case WIFI_COOLDOWN: writeClimateRows(state); return;
+      case WIFI_AP_MODE: writeLcdRows("AP Pairing WiFi", "192.168.4.1"); return;
+      default:
+        if (wifiConnectingFlag) writeLcdRows("Mencoba konek", "WiFi...");
+        else writeLcdRows("AP Pairing WiFi", "192.168.4.1");
+        return;
+    }
   }
 
   if (lcdStage == LCD_WAIT_WIFI) {
@@ -445,22 +462,19 @@ void serviceLcd(const Snapshot &state) {
 
   if (!state.leftOnline || !fbOk) {
     uint32_t elapsed = uint32_t(now - lcdPeriodicAt);
-    uint32_t alertDur = (!state.leftOnline && !fbOk) ? 8000 : 4000;
-    if (elapsed >= 10000) {
-      uint32_t inAlert = elapsed - 10000;
-      if (inAlert < alertDur) {
-        if (!state.leftOnline && !fbOk) {
-          if (inAlert < 2000) writeLcdRows("Cek koneksi", "ESPKiri...");
-          else if (inAlert < 4000) writeLcdRows("ESPKiri belum", "terdeteksi");
-          else if (inAlert < 6000) writeLcdRows("Konek ke", "Firebase...");
-          else writeLcdRows("Firebase belum", "terhubung");
-        } else if (!state.leftOnline) {
-          if (inAlert < 2000) writeLcdRows("Cek koneksi", "ESPKiri...");
-          else writeLcdRows("ESPKiri belum", "terdeteksi");
-        } else {
-          if (inAlert < 2000) writeLcdRows("Konek ke", "Firebase...");
-          else writeLcdRows("Firebase belum", "terhubung");
-        }
+    uint32_t leftDur = state.leftOnline ? 0 : 4000;
+    uint32_t fbDur = fbOk ? 0 : LINK_NOTICE_MS + LINK_ATTEMPT_MS;
+    if (elapsed >= LINK_COOLDOWN_MS) {
+      uint32_t inAlert = elapsed - LINK_COOLDOWN_MS;
+      if (inAlert < leftDur) {
+        if (inAlert < 2000) writeLcdRows("Cek koneksi", "ESPKiri...");
+        else writeLcdRows("ESPKiri belum", "terdeteksi");
+        return;
+      }
+      inAlert -= leftDur;
+      if (inAlert < fbDur) {
+        if (inAlert < LINK_NOTICE_MS) writeLcdRows("Koneksi Firebase", "terputus");
+        else writeLcdRows("Mencoba konek ke", "Firebase...");
         return;
       }
       lcdPeriodicAt = now;
@@ -468,7 +482,11 @@ void serviceLcd(const Snapshot &state) {
   } else {
     lcdPeriodicAt = now;
   }
+  writeClimateRows(state);
+}
 
+void writeClimateRows(const Snapshot &state) {
+  char row0[17], row1[17];
   float avg = state.avg, rh = state.humidityAvg, wxTemp, wxRh;
   bool avgOk = state.validCount > 0 && isfinite(avg), rhOk = state.humidityValidCount > 0 && isfinite(rh);
   if ((!avgOk || !rhOk) && weatherReading(wxTemp, wxRh)) {
@@ -1479,7 +1497,7 @@ void wifiTask(void *) {
   bool wasConnected = false;
   bool bootSequenceDone = wifiStore.count == 0;
   uint32_t connectStart = 0;
-  uint32_t lastRetry = millis();
+  uint32_t phaseAt = 0;
   if (wifiStore.count > 0) {
     WiFi.begin(wifiStore.list[0].ssid, wifiStore.list[0].pass);
     connecting = true;
@@ -1524,6 +1542,8 @@ void wifiTask(void *) {
     }
     bool connected = WiFi.status() == WL_CONNECTED;
     if (connected) {
+      wifiPhase = WIFI_UP;
+      wifiAttempt = 0;
       if (!wasConnected) {
         wasConnected = true;
         connecting = false;
@@ -1550,12 +1570,56 @@ void wifiTask(void *) {
         ensureApChannel();
         wasConnected = false;
         connecting = false;
-        lastRetry = now;
+        wifiAttempt = 1;
+        wifiPhase = WIFI_NOTICE;
+        phaseAt = now;
       }
       if (!apActive && bootSequenceDone) {
         startAp();
       }
-      if (connecting) {
+      if (wifiPhase != WIFI_UP && wifiStore.count > 0) {
+        switch (wifiPhase) {
+          case WIFI_NOTICE:
+            if (uint32_t(now - phaseAt) >= LINK_NOTICE_MS) {
+              connectIdx = (wifiAttempt - 1) % wifiStore.count;
+              Serial.printf("Mencoba Wi-Fi %s (%u/%u)\n", wifiStore.list[connectIdx].ssid,
+                unsigned(wifiAttempt), unsigned(WIFI_MAX_ATTEMPTS));
+              WiFi.begin(wifiStore.list[connectIdx].ssid, wifiStore.list[connectIdx].pass);
+              wifiPhase = WIFI_TRYING;
+              phaseAt = now;
+            }
+            break;
+          case WIFI_TRYING:
+            if (uint32_t(now - phaseAt) >= LINK_ATTEMPT_MS) {
+              WiFi.disconnect(false, false);
+              ensureApChannel();
+              phaseAt = now;
+              if (wifiAttempt >= WIFI_MAX_ATTEMPTS) {
+                Serial.println("Wi-Fi gagal 5x; kembali ke AP pairing.");
+                wifiPhase = WIFI_AP_MODE;
+              } else {
+                wifiPhase = WIFI_COOLDOWN;
+              }
+            }
+            break;
+          case WIFI_COOLDOWN:
+            if (uint32_t(now - phaseAt) >= LINK_COOLDOWN_MS) {
+              wifiAttempt++;
+              wifiPhase = WIFI_NOTICE;
+              phaseAt = now;
+            }
+            break;
+          case WIFI_AP_MODE:
+            if (WiFi.softAPgetStationNum() == 0 && uint32_t(now - phaseAt) >= WIFI_RETRY_MS) {
+              wifiAttempt = 1;
+              wifiPhase = WIFI_NOTICE;
+              phaseAt = now;
+            }
+            break;
+          default:
+            break;
+        }
+      } else if (connecting) {
         if (uint32_t(now - connectStart) >= WIFI_CONNECT_WINDOW_MS) {
           WiFi.disconnect(false, false);
           if (!bootSequenceDone && connectIdx + 1 < wifiStore.count) {
@@ -1565,24 +1629,16 @@ void wifiTask(void *) {
           } else {
             bootSequenceDone = true;
             connecting = false;
-            lastRetry = now;
             ensureApChannel();
             startAp();
+            if (wifiStore.count > 0) {
+              wifiPhase = WIFI_AP_MODE;
+              phaseAt = now;
+            }
           }
         }
-      } else {
-        if (apActive && WiFi.scanComplete() != WIFI_SCAN_RUNNING && WiFi.channel() != ESPNOW_CHANNEL) {
-          ensureApChannel();
-        }
-        if (WiFi.softAPgetStationNum() == 0 && wifiStore.count > 0 &&
-            uint32_t(now - lastRetry) >= WIFI_RETRY_MS) {
-          lastRetry = now;
-          connectIdx = (connectIdx + 1) % wifiStore.count;
-          Serial.println("Mencoba Wi-Fi lagi, tanpa restart ESP.");
-          WiFi.begin(wifiStore.list[connectIdx].ssid, wifiStore.list[connectIdx].pass);
-          connecting = true;
-          connectStart = now;
-        }
+      } else if (apActive && WiFi.scanComplete() != WIFI_SCAN_RUNNING && WiFi.channel() != ESPNOW_CHANNEL) {
+        ensureApChannel();
       }
     }
     vTaskDelay(pdMS_TO_TICKS(10));
