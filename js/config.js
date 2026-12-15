@@ -1,5 +1,5 @@
 const LIVE_CAMERA_BASE_URL = 'https://desktop-stbes5q.tail0c62af.ts.net';
-const WEATHER_FALLBACK = Object.freeze({ apiKey: '38b3d4b28cc9bd53ae0431bef0d780c6', lat: -6.5564717, lon: 106.7178346 });
+const WEATHER_FALLBACK = Object.freeze({ apiKey: 'f94af5cc7ea4780ad6ed9df3524f5c1d', lat: -6.5564717, lon: 106.7178346 });
 const COW_ROSTER = Object.freeze([
   { id: 'S01', name: 'Lissa' },
   { id: 'S11', occludedBy: 'S01' },
