@@ -5,6 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const C = require('../js/control.js');
 const T = require('../js/telemetry.js');
+const W = require('../js/weather.js');
 const app = fs.readFileSync(path.join(__dirname, '../js/app.js'), 'utf8');
 const source = app.slice(app.indexOf('const profileOf ='), app.indexOf('function markSettingsDirty'))
   + app.slice(app.indexOf('function zoneOf('), app.indexOf('function refreshTelemetry('))
@@ -35,7 +36,7 @@ function setup(basis = 'temperature') {
   $('chartMetric').value = 'temperature';
   const saved = C.normalize({ controlBasis: basis, profiles: {
     temperature: { threshold: 31.5 }, thi: { threshold: 79.5 } } });
-  const context = vm.createContext({ $, window: { devicePixelRatio: 1 }, appliedCfg: saved, controlLoaded: true, SCSTelemetry: T,
+  const context = vm.createContext({ $, window: { devicePixelRatio: 1 }, appliedCfg: saved, controlLoaded: true, SCSTelemetry: T, SCSWeather: W, weather: null,
     sensorView: view, temps: view.s, humidities: view.h, telemetry: raw,
     document: { documentElement: {}, querySelectorAll: () => wrappers },
     getComputedStyle: () => ({ getPropertyValue: value => value }),
@@ -119,7 +120,7 @@ test('inactive partial temperature stays monitoring; stale data is never shown a
   assert.equal(ui.$('humidityStatus').textContent, 'TERPANTAU');
   assert.equal(ui.$('humidityStatus').className, 'status-pill normal');
   assert.notEqual(ui.$('thiValue').textContent, '—');
-  const stale = T.view(ui.context.telemetry, ui.context.telemetry.ts + 20000);
+  const stale = T.view(ui.context.telemetry, ui.context.telemetry.ts + T.ONLINE_WINDOW_MS + 5000);
   Object.assign(ui.context, { sensorView: stale, temps: stale.s, humidities: stale.h });
   ui.render();
   assert.equal(ui.$('avgStatus').textContent, 'DATA BELUM TERSEDIA');

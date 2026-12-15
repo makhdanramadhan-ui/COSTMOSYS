@@ -37,13 +37,13 @@ test('missing RH is not zero and valid zero percent is preserved', () => {
   assert.deepEqual(v.h,[0,null,null,null]); assert.equal(v.humidityAvg,0);
 });
 test('stale snapshot cannot become live due to fresh Firebase server timestamp', () => {
-  const v = T.view(sample({measuredTs:now-20000}),now);
+  const v = T.view(sample({measuredTs:now-T.ONLINE_WINDOW_MS-5000}),now);
   assert.equal(v.online,false); assert.equal(v.ssr,null); assert.equal(v.avg,null);
 });
 test('retained data expires without another Firebase event', () => {
   const raw = sample();
   assert.equal(T.view(raw,now).online,true);
-  const v = T.view(raw,now+15000);
+  const v = T.view(raw,now+T.ONLINE_WINDOW_MS);
   assert.equal(v.online,false); assert.equal(v.validCount,0); assert.equal(v.humidityValidCount,0);
 });
 test('DS and DHT channel ages expire on their own schedules', () => {
@@ -56,7 +56,7 @@ test('channels fresh at send time stay visible until the snapshot itself expires
   const raw = sample({measuredTs: now - 2900, temperatureAgeMs: [996,996,996,500,500,500], humidityAgeMs: [6000,200,300,400], leftAgeMs: 9000});
   const v = T.view(raw, now);
   assert.equal(v.validCount, 6); assert.equal(v.humidityValidCount, 4); assert.equal(v.leftOnline, true);
-  assert.equal(T.view(raw, now - 2900 + 15000).validCount, 0);
+  assert.equal(T.view(raw, now - 2900 + T.ONLINE_WINDOW_MS).validCount, 0);
 });
 test('partial legacy telemetry is accepted without inventing humidity', () => {
   const v = T.view({ts:now,n:3,t1:25,t2:26,t3:27,t4:-127,avg:26,ssr:0},now);
@@ -85,7 +85,7 @@ test('THI uses partial fresh averages, needs at least one DS and one RH, and dro
     const v=T.view(sample(extra),now);
     assert.equal(v.thiComplete,false); assert.equal(v.thi,SCS.thiOf(v.avg,v.humidityAvg));
   }
-  for(const extra of [{validMask:0},{humidityValidMask:0},{ts:now-16000,measuredTs:now-16000}]) {
+  for(const extra of [{validMask:0},{humidityValidMask:0},{ts:now-T.ONLINE_WINDOW_MS-1000,measuredTs:now-T.ONLINE_WINDOW_MS-1000}]) {
     const v = T.view(sample(extra),now);
     assert.equal(v.thi,null);
     assert.equal(v.thiValid,false);
@@ -110,7 +110,7 @@ test('cycle state is unknown instead of zero and hidden while offline', () => {
   assert.equal(missing.cycle.today,null); assert.equal(missing.cycle.phase,null);
   assert.equal(missing.cycle.remainSec,null); assert.equal(missing.cycle.cooldownUntilTs,null);
   const offline=T.view(sample({controlPolicyVersion:3,ntpValid:true,cycleDay:'2026-11-14',cyclesToday:3,
-    cyclePhase:'spraying',cycleRemainSec:120,cycleSource:'manual',sprayStartedTs:now-60000}),now+20000);
+    cyclePhase:'spraying',cycleRemainSec:120,cycleSource:'manual',sprayStartedTs:now-60000}),now+T.ONLINE_WINDOW_MS+5000);
   assert.equal(offline.online,false); assert.equal(offline.cycle.phase,null); assert.equal(offline.cycle.remainSec,null);
   assert.equal(offline.cycle.today,3); assert.equal(offline.cycle.day,'2026-11-14');
 });
@@ -130,7 +130,7 @@ test('post-reboot cooldown keeps persisted day/quota and a new WIB day surfaces 
   assert.equal(nextDay.cycle.day,'2026-11-15'); assert.equal(nextDay.cycle.today,0);
   assert.equal(nextDay.cycle.phase,'idle'); assert.equal(nextDay.cycle.cooldownUntilTs,null);
 });
-test('online packet stays valid across 2s upload cadence without flickering null before 15s snapshot timeout', () => {
+test('online packet survives slow ESP uploads without flickering offline before the snapshot window ends', () => {
   const pkt = sample({
     ts: now + 426,
     measuredTs: now,
@@ -142,14 +142,14 @@ test('online packet stays valid across 2s upload cadence without flickering null
     humidityAgeMs: [1480, 1475],
     leftOnline: false, leftAgeMs: null
   });
-  for (const dt of [500, 2011, 3500, 12010, 14999]) {
+  for (const dt of [500, 2011, 3500, 13500, 25000, T.ONLINE_WINDOW_MS - 1]) {
     const v = T.view(pkt, now + dt);
     assert.equal(v.online, true, `expected online at +${dt}ms`);
     assert.equal(v.validCount, 2, `expected validCount=2 at +${dt}ms`);
     assert.equal(v.avg, 25.46875, `expected avg preserved at +${dt}ms`);
     assert.equal(v.humidityAvg, 100, `expected humidityAvg preserved at +${dt}ms`);
   }
-  const expired = T.view(pkt, now + 15000);
+  const expired = T.view(pkt, now + T.ONLINE_WINDOW_MS);
   assert.equal(expired.online, false);
   assert.equal(expired.validCount, 0);
   assert.equal(expired.avg, null);

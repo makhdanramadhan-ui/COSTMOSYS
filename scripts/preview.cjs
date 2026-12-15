@@ -4,7 +4,7 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const assets = new Set(['index.html', 'manifest.webmanifest', 'sw.js', 'css/style.css',
   'assets/farm-scene.svg', 'assets/icon-192.png', 'assets/icon-512.png', 'assets/apple-touch-icon.png',
-  'js/core.js', 'js/control.js', 'js/telemetry.js', 'js/herd.js', 'js/config.js',
+  'js/core.js', 'js/control.js', 'js/telemetry.js', 'js/weather.js', 'js/herd.js', 'js/config.js',
   'js/live-camera.js', 'js/firebase-public.js', 'js/firebase.js', 'js/app.js', 'js/access.js', 'js/admin.js', 'js/ota.js', 'js/pwa.js', 'js/i18n.js']);
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const port = Number(process.env.PORT || 8765);

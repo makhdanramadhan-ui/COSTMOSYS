@@ -4,6 +4,7 @@ const PAGE_TITLES = { dash:'Overview', log:'Riwayat sensor', event:'Aktivitas sp
 let temps = Array(6).fill(null);
 let humidities = Array(4).fill(null);
 let telemetry = null, sensorView = SCSTelemetry.view(null), transportConnected = false;
+let weather = null, weatherTriedAt = -Infinity;
 const fmtValue = (value, digits = 1) => SCSTelemetry.finite(value) ? value.toFixed(digits) : '—';
 let lastUpdate = null;
 let sprinklerOn = false;
@@ -25,6 +26,7 @@ const basisUnit = cfg => cfg.controlBasis === 'thi' ? ' THI' : ' °C';
 const metricValue = (view,cfg) => cfg.controlBasis === 'thi' ? view.thi : view.avg;
 const firmwareReady = () => sensorView.online && SCSControl.canApplyV3(telemetry, window.SCSFirebase?.now() || Date.now());
 const scheduleReady = () => firmwareReady() && sensorView.controlPolicyVersion === SCSControl.SCHEDULE_CAPABILITY_VERSION;
+const legacyScheduleFirmware = () => firmwareReady() && !scheduleReady();
 const canResetSettings = () => hasAccess('settings') && fbConnected && controlLoaded && transportConnected && firmwareReady() && !savingSettings;
 const settingsLocked = () => !hasAccess('settings') || (CFG.mode !== 'auto' && !autoSetupOpen) || !fbConnected || !controlLoaded || !transportConnected || !firmwareReady() || savingSettings;
 const profileOf = basis => appliedCfg.profiles[basis];
@@ -153,8 +155,12 @@ function renderSensors(){
   const tempProfile=profileOf('temperature'), thiProfile=profileOf('thi');
   const temperatureActive=isAppliedBasis('temperature'), thiActive=isAppliedBasis('thi');
   document.querySelectorAll('[data-threshold-basis]').forEach(el=>{ el.hidden=!isAppliedBasis(el.dataset.thresholdBasis); });
+  const shownClimate = SCSWeather.climate(sensorView, weather, Date.now());
+  $('tempSource').textContent = shownClimate.tempFallback ? 'Fallback OpenWeather · semua DS mati' : 'DS18B20';
+  $('rhSource').textContent = shownClimate.rhFallback ? 'Fallback OpenWeather · semua DHT mati' : 'DHT22';
+  $('thiSource').textContent = shownClimate.tempFallback || shownClimate.rhFallback ? 'Memakai data fallback OpenWeather' : 'Agregat suhu & kelembapan';
   const shown = temps.filter(SCSTelemetry.finite);
-  const avg = sensorView.avg;
+  const avg = shownClimate.avg;
   $('avgTemp').textContent = fmtValue(avg);
   $('minTemp').textContent = shown.length ? Math.min(...shown).toFixed(1)+'°C' : '—';
   $('maxTemp').textContent = shown.length ? Math.max(...shown).toFixed(1)+'°C' : '—';
@@ -166,43 +172,51 @@ function renderSensors(){
   else if (zoneOf(avg, tempProfile) === 'warn'){ pill.textContent='MENDEKATI THRESHOLD'; pill.className='status-pill waspada'; }
   else { pill.textContent='DI BAWAH RENTANG PENDEKATAN'; pill.className='status-pill normal'; }
   const goodRH = humidities.filter(SCSTelemetry.finite);
-  $('avgHumidity').textContent = fmtValue(sensorView.humidityAvg);
+  $('avgHumidity').textContent = fmtValue(shownClimate.humidityAvg);
   $('minHumidity').textContent = goodRH.length ? Math.min(...goodRH).toFixed(1)+'%' : '—';
   $('maxHumidity').textContent = goodRH.length ? Math.max(...goodRH).toFixed(1)+'%' : '—';
   const hs=$('humidityStatus');
   hs.hidden = false;
-  hs.textContent = SCSTelemetry.finite(sensorView.humidityAvg) ? 'TERPANTAU' : 'DATA BELUM TERSEDIA';
-  hs.className = 'status-pill ' + (SCSTelemetry.finite(sensorView.humidityAvg) ? 'normal' : 'neutral');
-  $('thiValue').textContent=fmtValue(sensorView.thi);
+  hs.textContent = SCSTelemetry.finite(shownClimate.humidityAvg) ? 'TERPANTAU' : 'DATA BELUM TERSEDIA';
+  hs.className = 'status-pill ' + (SCSTelemetry.finite(shownClimate.humidityAvg) ? 'normal' : 'neutral');
+  $('thiValue').textContent=fmtValue(shownClimate.thi);
   $('thiInputTemp').textContent = SCSTelemetry.finite(avg) ? avg.toFixed(1)+'°C' : '—';
-  $('thiInputRh').textContent = SCSTelemetry.finite(sensorView.humidityAvg) ? sensorView.humidityAvg.toFixed(1)+'%' : '—';
+  $('thiInputRh').textContent = SCSTelemetry.finite(shownClimate.humidityAvg) ? shownClimate.humidityAvg.toFixed(1)+'%' : '—';
   for (const id of ['avgTemp','avgHumidity','thiValue']) $(id).parentElement?.classList.toggle('no-data', $(id).textContent==='—');
   $('thiThresholdLabel').textContent=controlLoaded ? thiProfile.threshold.toFixed(1) : '—';
   $('thiSummary').textContent='THI agregat, bukan per titik';
   const thiPill=$('thiStatus');
-  if (!SCSTelemetry.finite(sensorView.thi)){ thiPill.textContent='DATA BELUM TERSEDIA'; thiPill.className='status-pill neutral'; }
+  if (!SCSTelemetry.finite(shownClimate.thi)){ thiPill.textContent='DATA BELUM TERSEDIA'; thiPill.className='status-pill neutral'; }
   else if (!thiActive){ thiPill.textContent='TERPANTAU'; thiPill.className='status-pill normal'; }
-  else { thiPill.textContent=sensorView.thi>=thiProfile.threshold ? 'THRESHOLD THI TERCAPAI' : 'DI BAWAH THRESHOLD THI'; thiPill.className='status-pill '+(sensorView.thi>=thiProfile.threshold ? 'waspada' : 'normal'); }
+  else { thiPill.textContent=shownClimate.thi>=thiProfile.threshold ? 'THRESHOLD THI TERCAPAI' : 'DI BAWAH THRESHOLD THI'; thiPill.className='status-pill '+(shownClimate.thi>=thiProfile.threshold ? 'waspada' : 'normal'); }
   for (const [id, name, online] of [['rightNode','Perangkat utama',sensorView.online],['leftNode','Sensor tambahan',sensorView.leftOnline]]){
     $(id).textContent = `${name} · ${online ? 'online' : 'belum terhubung'}`; $(id).classList.toggle('online', online);
   }
   placeZones(avg, SCSTelemetry.finite(avg));
-  placeRuler('rulerRh', sensorView.humidityAvg, 20, 100, null, goodRH.length ? Math.min(...goodRH) : null, goodRH.length ? Math.max(...goodRH) : null);
-  placeRuler('rulerThi', sensorView.thi, 60, 95, thiActive ? thiProfile.threshold : null, null, null);
+  placeRuler('rulerRh', shownClimate.humidityAvg, 20, 100, null, goodRH.length ? Math.min(...goodRH) : null, goodRH.length ? Math.max(...goodRH) : null);
+  placeRuler('rulerThi', shownClimate.thi, 60, 95, thiActive ? thiProfile.threshold : null, null, null);
   return avg;
+}
+async function fetchWeather(){
+  weatherTriedAt = Date.now();
+  try {
+    const res = await fetch(SCSWeather.url(WEATHER_FALLBACK));
+    const parsed = res.ok ? SCSWeather.parse(await res.json(), Date.now()) : null;
+    if (parsed){ weather = parsed; renderSensors(); }
+  } catch {}
 }
 
 function refreshTelemetry(){
   sensorView = SCSTelemetry.view(telemetry, window.SCSFirebase?.now() || Date.now());
   sprinklerOn = sensorView.ssr === 1;
   temps = sensorView.s; humidities = sensorView.h;
+  if (SCSWeather.needed(sensorView) && Date.now() - weatherTriedAt >= SCSWeather.REFRESH_MS) fetchWeather();
   renderSensors(); renderSprinkler();
   setConn(!authResolved ? 'sim' : !fbConnected ? 'login' : hasAccess('monitor') && !telemetryResolved ? 'sim' : !transportConnected ? 'err' : sensorView.online ? 'live' : 'offline');
   $('btnSprayOn').disabled = $('btnSprayOff').disabled = !hasAccess('operate') || CFG.mode !== 'manual' || !controlLoaded || !fbConnected || !sensorView.online || !transportConnected;
   $('btnManual').disabled = !hasAccess('operate') || !fbConnected || !controlLoaded || !transportConnected || !sensorView.online || savingSettings;
   $('btnAuto').disabled = $('btnManual').disabled || !firmwareReady();
   autoControl();
-  $('firmwareNotice').hidden=firmwareReady();
   const locked = settingsLocked(), scheduled = curAutoSrc() === 'schedule';
   $('btnSaveCfg').disabled = locked || scheduled && !scheduleReady();
   $('btnLogNow').disabled = !hasAccess('monitor') || !sensorView.online || !fbConnected;
@@ -826,7 +840,7 @@ function autoControl(){
   const available=appliedCfg.controlBasis==='thi' ? SCSTelemetry.finite(sensorView.thi) : SCSTelemetry.finite(sensorView.avg);
   if(appliedCfg.mode==='auto' && !available){ $('sprinklerReason').textContent=`Otomatis ${basisName(appliedCfg)} diblokir: ${appliedCfg.controlBasis==='thi' ? 'belum ada suhu DS dan RH DHT terkini.' : 'belum ada suhu DS terkini.'}`; return; }
   const value=metricValue(sensorView,appliedCfg);
-  $('sprinklerReason').textContent=`${basisName(appliedCfg)} ${fmtValue(value)}${basisUnit(appliedCfg)} · threshold ${appliedCfg.threshold.toFixed(1)}${basisUnit(appliedCfg)}. ${appliedCfg.autoSrc === 'schedule' ? 'Firmware lama masih mengecek threshold dalam jadwal. ' : ''}Proteksi otomatis tetap aktif.`;
+  $('sprinklerReason').textContent=`${basisName(appliedCfg)} ${fmtValue(value)}${basisUnit(appliedCfg)} · threshold ${appliedCfg.threshold.toFixed(1)}${basisUnit(appliedCfg)}. Proteksi otomatis tetap aktif.`;
 }
 
 function onNewData(raw){
@@ -1503,7 +1517,7 @@ function syncButtons(){
 }
 async function setMode(mode){
   if (!hasAccess('operate') || !fbConnected || !controlLoaded || !transportConnected || !sensorView.online || (mode==='auto' && !firmwareReady())){
-    $('settingsStatus').textContent='Perangkat harus online dan mengonfirmasi firmware kebijakan 3 sebelum otomatis dapat diaktifkan.'; return;
+    $('settingsStatus').textContent='Perangkat harus terhubung sebelum mode dapat diubah.'; return;
   }
   const revision=accessRevision;
   try { await SCSFirebase.pushControl({mode}); if(revision!==accessRevision)return; CFG.mode=mode; saveCfg(); syncButtons(); }
@@ -1538,7 +1552,7 @@ $('btnSprayOn').onclick = ()=> setSprinkler(true, 'tombol manual');
 $('btnSprayOff').onclick = ()=> setSprinkler(false, 'tombol manual');
 async function fbPushControl(submitted=SCSControl.normalize(SCSControl.capture(CFG)), { mode=null, event=null } = {}){
   if (!hasAccess('settings') || !fbConnected || !controlLoaded || !transportConnected || !firmwareReady() || !window.SCSFirebase){
-    $('settingsStatus').textContent='Belum dikirim: izin, koneksi, dan konfirmasi firmware kebijakan 3 terbaru harus siap.'; return;
+    $('settingsStatus').textContent='Belum dikirim: perangkat belum terhubung. Coba lagi saat status TERHUBUNG.'; return;
   }
   if (submitted.autoSrc === 'schedule' && !scheduleReady()){
     $('settingsStatus').textContent='Belum dikirim: perbarui firmware ESP kanan untuk jadwal tanpa threshold.'; return;
@@ -1568,7 +1582,7 @@ function updateModeInfo(){
     return;
   }
   const start = cfg.autoSrc==='schedule'
-    ? (scheduleReady() ? 'Mulai sesuai jadwal WIB, tanpa threshold.' : 'Firmware lama: jadwal masih memerlukan threshold. Perbarui firmware untuk jadwal tanpa threshold.')
+    ? (legacyScheduleFirmware() ? 'Firmware lama: jadwal masih memerlukan threshold. Perbarui firmware untuk jadwal tanpa threshold.' : 'Mulai sesuai jadwal WIB, tanpa threshold.')
     : `Mulai saat ${basisName(cfg)} ≥ ${cfg.threshold.toFixed(1)}${basisUnit(cfg)}. Tanpa pembacaan sensor, otomatis mati.`;
   el.textContent=`${start} Semprot maksimal ${cfg.maxDuration / 60} menit, cooldown ${cfg.cooldown / 60} menit setelah semprot otomatis berhenti, maksimal ${cfg.maxCyclesPerDay} mulai per hari WIB.`;
 }
@@ -1577,7 +1591,7 @@ function updateSchedHint(){
   if (curAutoSrc() === 'threshold'){ el.textContent = ''; el.style.display = 'none'; return; }
   el.style.display = '';
   const slots = schedSlots();
-  if (!scheduleReady()){ el.textContent = 'Jadwal tanpa threshold memerlukan firmware ESP kanan yang baru. Pengaturan jadwal belum dapat diterapkan.'; return; }
+  if (legacyScheduleFirmware()){ el.textContent = 'Jadwal tanpa threshold memerlukan firmware ESP kanan yang baru. Pengaturan jadwal belum dapat diterapkan.'; return; }
   if (!slots.length){ el.textContent = 'Belum ada jadwal. Tambahkan minimal satu.'; return; }
   const now = Date.now();
   const run = SCS.anyScheduleActive(now, slots);

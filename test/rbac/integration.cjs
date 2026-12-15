@@ -78,7 +78,7 @@ function canonical(nowMs,extra={}){
     check('reboot quota still blocks',SCS.decideAutomatic(31,false,{...cycleCfg,maxCyclesPerDay:2},{...ready,offSeconds:999999,cyclesToday:rv.cycle.today})==='stay');
     check('capability survives reboot in cooldown',C.canApplyV3(reboot,measured)===true);
 
-    const stale=T.view(raw,raw.ts+15000);
+    const stale=T.view(raw,raw.ts+T.ONLINE_WINDOW_MS);
     check('expired snapshot offline',stale.online===false&&stale.ssr===null);
     check('expired snapshot shows no values',stale.validCount===0&&stale.humidityValidCount===0&&stale.s.every(x=>x===null)&&stale.h.every(x=>x===null));
     check('expired snapshot states stale',stale.dsStates.every(s=>s==='stale'));

@@ -57,8 +57,8 @@ test('overview shows device state and climate metrics before controls without pe
   assert.match(html, /<option value="humidity">Kelembapan rata-rata \(%RH\)<\/option>/);
   const app = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
   assert.doesNotMatch(app, /['"](?:DS|DHT)['"]\s*\+\s*\(/);
-  assert.match(html, /<span class="metric-source">DS18B20<\/span>/);
-  assert.match(html, /<span class="metric-source">DHT22<\/span>/);
+  assert.match(html, /<span id="tempSource" class="metric-source">DS18B20<\/span>/);
+  assert.match(html, /<span id="rhSource" class="metric-source">DHT22<\/span>/);
 });
 
 test('sidebar starts closed and inert, with an accessible toggle', () => {

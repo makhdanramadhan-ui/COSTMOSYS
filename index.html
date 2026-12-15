@@ -129,7 +129,7 @@
       </section>
 
       <section class="grid summary-grid" data-page="dash" aria-label="Ringkasan iklim kandang">
-        <article class="card metric-card temperature-summary"><div class="metric-heading"><span class="metric-icon warm"><svg class="icon" aria-hidden="true"><use href="#i-temp"/></svg></span><div><div class="card-label">Suhu rata-rata</div><span class="metric-source">DS18B20</span></div><span class="metric-code">DS</span></div><div class="avg-value"><span id="avgTemp">—</span><span class="unit">°C</span></div><div id="avgStatus" class="status-pill neutral">MENUNGGU DATA</div>
+        <article class="card metric-card temperature-summary"><div class="metric-heading"><span class="metric-icon warm"><svg class="icon" aria-hidden="true"><use href="#i-temp"/></svg></span><div><div class="card-label">Suhu rata-rata</div><span id="tempSource" class="metric-source">DS18B20</span></div><span class="metric-code">DS</span></div><div class="avg-value"><span id="avgTemp">—</span><span class="unit">°C</span></div><div id="avgStatus" class="status-pill neutral">MENUNGGU DATA</div>
           <div id="zoneTemp" class="temperature-zones" data-state="off" role="group" aria-label="Indikator suhu untuk tampilan, bukan batas mati sprinkler">
             <div class="zone-track" aria-hidden="true"><i class="zone-ok"></i><i class="zone-warn"></i><i class="zone-hot"></i><i class="ruler-mark" hidden></i></div>
             <div class="zone-scale" aria-hidden="true"><span id="zoneLo">24</span><span id="zoneHi">38</span></div>
@@ -137,10 +137,10 @@
             <p id="zoneNote" class="hint">Menunggu pengaturan tersimpan.</p>
           </div>
           <div class="mini-stats"><div>Titik terendah <b id="minTemp">—</b></div><div>Titik tertinggi <b id="maxTemp">—</b></div><div data-threshold-basis="temperature" hidden>Threshold suhu <b id="thresholdLabel">—</b></div></div><p class="snapshot-note">Min/maks antar titik · pembacaan terkini</p></article>
-        <article class="card metric-card humidity-summary"><div class="metric-heading"><span class="metric-icon cool"><svg class="icon" aria-hidden="true"><use href="#i-drop"/></svg></span><div><div class="card-label">Kelembapan udara</div><span class="metric-source">DHT22</span></div><span class="metric-code">RH</span></div><div class="avg-value"><span id="avgHumidity">—</span><span class="unit">%RH</span></div><div id="humidityStatus" class="status-pill neutral">MENUNGGU DATA</div>
+        <article class="card metric-card humidity-summary"><div class="metric-heading"><span class="metric-icon cool"><svg class="icon" aria-hidden="true"><use href="#i-drop"/></svg></span><div><div class="card-label">Kelembapan udara</div><span id="rhSource" class="metric-source">DHT22</span></div><span class="metric-code">RH</span></div><div class="avg-value"><span id="avgHumidity">—</span><span class="unit">%RH</span></div><div id="humidityStatus" class="status-pill neutral">MENUNGGU DATA</div>
           <div class="ruler" id="rulerRh" aria-hidden="true"><i class="ruler-span" hidden></i><i class="ruler-mark" hidden></i><span class="ruler-end lo">20</span><span class="ruler-end hi">100</span></div>
           <div class="mini-stats"><div>Titik terendah <b id="minHumidity">—</b></div><div>Titik tertinggi <b id="maxHumidity">—</b></div></div><p class="snapshot-note">Min/maks antar titik · pembacaan terkini</p><p id="rhSummary" class="hint metric-footnote">input RH untuk THI</p></article>
-        <article class="card metric-card thi-summary"><div class="metric-heading"><span class="metric-icon sage"><svg class="icon" aria-hidden="true"><use href="#i-leaf"/></svg></span><div><div class="card-label">Indeks THI kandang</div><span class="metric-source">Agregat suhu &amp; kelembapan</span></div><span class="metric-code">THI</span></div><div class="avg-value"><span id="thiValue">—</span><span class="unit">THI</span></div><div id="thiStatus" class="status-pill neutral">MENUNGGU DATA</div>
+        <article class="card metric-card thi-summary"><div class="metric-heading"><span class="metric-icon sage"><svg class="icon" aria-hidden="true"><use href="#i-leaf"/></svg></span><div><div class="card-label">Indeks THI kandang</div><span id="thiSource" class="metric-source">Agregat suhu &amp; kelembapan</span></div><span class="metric-code">THI</span></div><div class="avg-value"><span id="thiValue">—</span><span class="unit">THI</span></div><div id="thiStatus" class="status-pill neutral">MENUNGGU DATA</div>
           <div class="ruler" id="rulerThi" aria-hidden="true"><i class="ruler-thr" hidden></i><i class="ruler-mark" hidden></i><span class="ruler-end lo">60</span><span class="ruler-end hi">95</span></div>
           <div class="mini-stats"><div>Suhu rata-rata <b id="thiInputTemp">—</b></div><div>RH rata-rata <b id="thiInputRh">—</b></div><div data-threshold-basis="thi" hidden>Threshold THI <b id="thiThresholdLabel">—</b></div></div><p class="snapshot-note">Input rumus THI · pembacaan terkini</p>
           <details class="thi-method"><summary>Cara menghitung THI</summary><p>Dihitung dengan rata-rata suhu dan kelembapan, dengan T sebagai suhu dan RH sebagai kelembapan:<br>THI = (1.8 * T + 32) - (0.55 - 0.0055 * RH) * (1.8 * T - 26).</p></details><p id="thiSummary" class="hint metric-footnote">Rata-rata suhu DS dan RH DHT terkini</p></article>
@@ -193,7 +193,6 @@
       <section class="settings-section" data-page="dash" aria-label="Konfigurasi sprinkler">
         <article class="card control-card" aria-labelledby="controlTitle" data-permission="settings">
           <div class="card-head"><div><h2 id="controlTitle">Pengaturan kontrol otomatis</h2><p id="controlHint" class="hint">Perubahan berlaku setelah disimpan.</p></div><button id="btnResetCfg" class="btn small"><svg class="icon" aria-hidden="true"><use href="#i-history"/></svg> Reset ke default</button></div>
-          <div id="firmwareNotice" class="notice" role="status" hidden>Pengaturan hanya dapat diubah setelah perangkat mengirim konfirmasi firmware kebijakan 3 yang terbaru.</div>
           <div id="settingsStatus" class="settings-status" role="status" aria-live="polite"></div>
           <div class="control-layout">
             <section class="control-section" aria-labelledby="basisTitle">
@@ -470,8 +469,9 @@
 <script src="js/access.js?v=44"></script>
 <script src="js/control.js?v=44"></script>
 <script src="js/telemetry.js?v=47"></script>
+<script src="js/weather.js?v=1"></script>
 <script src="js/herd.js?v=18"></script>
-<script src="js/config.js?v=50"></script>
+<script src="js/config.js?v=51"></script>
 <script src="js/live-camera.js?v=3"></script>
 <script src="js/firebase-public.js?v=42"></script>
 <script>
@@ -488,10 +488,10 @@ window.addEventListener('error', function (e) {
 }, true);
 </script>
 <script type="module" src="js/firebase.js?v=49"></script>
-<script src="js/app.js?v=82"></script>
+<script src="js/app.js?v=83"></script>
 <script src="js/admin.js?v=47"></script>
 <script src="js/ota.js?v=1"></script>
 <script src="js/pwa.js?v=1"></script>
-<script src="js/i18n.js?v=3"></script>
+<script src="js/i18n.js?v=4"></script>
 </body>
 </html>

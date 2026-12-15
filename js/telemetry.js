@@ -11,6 +11,7 @@
     return good.length ? good.reduce((a, b) => a + b, 0) / good.length : null;
   };
   const ageAt = (ages, index) => finite(ages?.[index]) && ages[index] >= 0 ? ages[index] : null;
+  const ONLINE_WINDOW_MS = 45000;
   const PHASES = ['idle', 'spraying', 'cooldown'];
   const SOURCES = ['threshold', 'schedule', 'manual'];
   function cycleOf(raw, online, policyVersion) {
@@ -29,7 +30,7 @@
     const age = finite(raw.ts) ? now - raw.ts : Infinity;
     const measured = finite(raw.measuredTs) && raw.measuredTs > 1700000000000 ? raw.measuredTs : raw.ts;
     const elapsed = finite(measured) ? Math.max(0, now - measured) : Infinity;
-    const online = age >= -10000 && age < 15000 && elapsed < 15000 && measured <= now + 10000;
+    const online = age >= -10000 && age < ONLINE_WINDOW_MS && elapsed < ONLINE_WINDOW_MS && measured <= now + 10000;
     const dsMask = Number.isInteger(raw.validMask) ? raw.validMask : null;
     const rhMask = Number.isInteger(raw.humidityValidMask) ? raw.humidityValidMask : 0;
     const legacyCount = Number.isInteger(raw.n) ? Math.max(0, Math.min(6, raw.n)) : 6;
@@ -169,6 +170,7 @@
   return {
     view,
     logRow,
+    ONLINE_WINDOW_MS,
     finite,
     average,
     MAX_EXPORT_DAYS,
