@@ -277,8 +277,10 @@
     'Reset Wi-Fi ESP Kanan?': 'Reset Right ESP Wi-Fi?',
     'Reset Wi-Fi tersedia saat ESP Kanan terhubung ke dashboard.': 'Reset Wi-Fi is available while the Right ESP is connected to the dashboard.',
     'Menunggu ESP Kanan menerima perintah…': 'Waiting for the Right ESP to accept the command…',
-    'ESP Kanan belum merespons. Pastikan perangkat menyala dan terhubung internet.': 'The Right ESP has not responded. Make sure it is powered on and online.',
-    'Perintah kedaluwarsa karena ESP Kanan baru menerimanya lebih dari 2 menit kemudian. Tekan Reset Wi-Fi lagi bila masih diperlukan.': 'The command expired because the Right ESP received it more than 2 minutes later. Press Reset Wi-Fi again if still needed.',
+    'Pindah jaringan': 'Switching network',
+    'Sedang pindah jaringan': 'Switching network',
+    'ESP Kanan belum mengambil perintah reset. Perintah otomatis kedaluwarsa bila baru diterima lebih dari 2 menit kemudian.': 'The Right ESP has not picked up the reset command. The command expires automatically if it is received more than 2 minutes later.',
+    'Perintah terakhir kedaluwarsa karena ESP Kanan baru menerimanya lebih dari 2 menit kemudian.': 'The last command expired because the Right ESP received it more than 2 minutes later.',
     'Perintah ditolak. Hanya Admin yang dapat mereset Wi-Fi.': 'Command rejected. Only Admins can reset Wi-Fi.',
     'Perintah gagal dikirim. Periksa koneksi lalu coba lagi.': 'The command could not be sent. Check the connection and try again.',
     'Status ESP Kanan tidak dapat dimuat. Periksa koneksi.': 'Right ESP status could not be loaded. Check the connection.',
@@ -353,7 +355,7 @@
     [/^File "([^"]+)" \(([^)]+)\) akan diunggah ke ESP Kanan \(MAC ([^)]+)\)\. Relay sprinkler akan dimatikan sementara dan perangkat akan restart otomatis setelah flash selesai\.$/, 'File "$1" ($2) will be uploaded to Right ESP (MAC $3). The sprinkler relay will pause temporarily and the device will restart automatically after flashing.'],
     [/^File "([^"]+)" \(([^)]+)\) akan dikirim ke ESP Kiri \(MAC ([^)]+)\) melalui perintah ESP-NOW dari ESP Kanan lalu diunduh lewat LAN kandang\.$/, 'File "$1" ($2) will be sent to Left ESP (MAC $3) via ESP-NOW command from Right ESP and downloaded over the barn LAN.'],
     [/^(.+) · (.+) · header ESP32 valid$/, '$1 · $2 · valid ESP32 header'],
-    [/^ESP Kanan memutus dari (.+)\. Bila tidak ada Wi-Fi tersimpan lain di sekitar, sambungkan HP ke hotspot (\S+) lalu buka (\S+)\.$/, (m, from, ap, addr) => `The Right ESP disconnected from ${from === 'Wi-Fi saat ini' ? 'the current Wi-Fi' : from}. If no other saved Wi-Fi is nearby, connect your phone to the ${ap} hotspot and open ${addr}.`],
+    [/^ESP Kanan sudah memutus dari (.+)\. Bila tidak ada Wi-Fi tersimpan lain di sekitar, sambungkan HP ke hotspot (\S+) lalu buka (\S+)\.$/, (m, from, ap, addr) => `The Right ESP has disconnected from ${from === 'Wi-Fi sebelumnya' ? 'the previous Wi-Fi' : from}. If no other saved Wi-Fi is nearby, connect your phone to the ${ap} hotspot and open ${addr}.`],
     [/^ESP Kanan akan memutus (.+?), lalu mencoba Wi-Fi tersimpan lain\. Bila tidak ada yang ditemukan, ESP membuka AP Pairing: hotspot (\S+) di (\S+)\. Wi-Fi tersimpan tidak dihapus\. .+ dilewati selama 5 menit, setelah itu semua Wi-Fi tersimpan dicari lagi\. Sensor dan sprinkler tetap berjalan lokal, tetapi dashboard tidak menerima data sampai ESP tersambung kembali\.$/, (m, current, ap, addr) => { const name = current === 'Wi-Fi saat ini' ? 'the current Wi-Fi' : current; return `The Right ESP will disconnect from ${name}, then try other saved Wi-Fi. If none is found, it opens AP Pairing: the ${ap} hotspot at ${addr}. Saved Wi-Fi is not deleted. ${name} is skipped for 5 minutes, then all saved Wi-Fi is searched again. Sensors and the sprinkler keep running locally, but the dashboard receives no data until the ESP reconnects.`; }]
   ];
 

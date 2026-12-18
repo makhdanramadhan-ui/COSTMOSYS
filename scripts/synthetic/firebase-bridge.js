@@ -340,6 +340,7 @@
     espCommands = { ...espCommands, wifiReset: { id, at: nowMs(), by: user.uid } };
     emitWifi();
     setTimeout(() => {
+      espStatus.lastSeen = nowMs() - 5000;
       espCommands = { wifiResetAck: { id, result: 'accepted', ssid: espStatus.ssid, ts: nowMs() } };
       espStatus.ssid = '';
       emitWifi();
