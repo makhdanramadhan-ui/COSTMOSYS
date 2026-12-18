@@ -3,6 +3,7 @@ const path=require('node:path');
 const admin="auth != null && root.child('access').child(auth.uid).child('enabled').val() == true && root.child('access').child(auth.uid).child('role').val() == 'admin'";
 const can=permission=>`auth != null && root.child('access').child(auth.uid).child('enabled').val() == true && root.child('access').child(auth.uid).child('permissions/monitor').val() == true && (root.child('access').child(auth.uid).child('role').val() == 'admin' || root.child('access').child(auth.uid).child('permissions/${permission}').val() == true)`;
 const device=p=>`$device == 'cow-sprinkler-01' && (${can(p)})`;
+const adminDevice=`$device == 'cow-sprinkler-01' && (${admin})`;
 const settingFields=['controlPolicyVersion','controlBasis','maxCyclesPerDay'];
 for(const prefix of ['temp','thi']){
   for(const key of ['Threshold','MaxDuration','Cooldown','AutoSrc','SchN'])settingFields.push(prefix+key);
@@ -48,7 +49,10 @@ const rules={rules:{'.read':false,'.write':false,
     events:{'.read':device('monitor'),'.indexOn':['ts'],$pushId:{
       '.write':`((${device('settings')}) || (${device('operate')})) && !data.exists() && newData.exists()`,
       '.validate':"newData.hasChildren(['type','reason','ts'])",type:{'.validate':"newData.val() == 'web'"},reason:str(500),ts:{'.validate':'newData.isNumber()'},$other:{'.validate':false}}},
-    status:{'.read':device('monitor')}}}}};
+    status:{'.read':device('monitor')},
+    commands:{'.read':adminDevice,wifiReset:{'.write':adminDevice,'.validate':"newData.hasChildren(['id','at','by'])",
+      id:{'.validate':'newData.isString() && newData.val().length >= 8 && newData.val().length <= 40'},at:{'.validate':'newData.val() == now'},
+      by:{'.validate':'newData.val() == auth.uid'},$other:{'.validate':false}}}}}}};
 const target=path.resolve(__dirname,'../database.rules.json');
 const text=JSON.stringify(rules,null,2)+'\n';
 if(process.argv.includes('--check')){if(fs.readFileSync(target,'utf8').replaceAll('\r\n','\n')!==text)throw Error('Rules out of date. Run node scripts/build-rules.cjs');}

@@ -42,6 +42,12 @@ const projectId='demo-smartcow-access',base='devices/cow-sprinkler-01';
     for(const value of [null,{type:'web',reason:'overwrite',ts:1}])await fail(set(ref(db('full'),base+'/events/a'),value));
     await fail(set(push(ref(db('full'),base+'/events')),{type:'web',reason:'hack',ts:1,extra:'bad'}));
     const admin=db('admin');await pass(get(ref(admin,'access')));await pass(set(ref(admin,'access/new-user'),user(true,true,true)));
+    const reset=uid=>({id:'reset-0001',at:serverTimestamp(),by:uid});
+    await pass(set(ref(admin,base+'/commands/wifiReset'),reset('admin')));await pass(get(ref(admin,base+'/commands')));
+    for(const bad of [{...reset('admin'),at:1},{...reset('admin'),by:'full'},{...reset('admin'),id:'short'},{...reset('admin'),extra:1}])await fail(set(ref(admin,base+'/commands/wifiReset'),bad));
+    await fail(set(ref(admin,base+'/commands/wifiResetAck'),{id:'reset-0001',result:'accepted'}));
+    await fail(set(ref(admin,'devices/other/commands/wifiReset'),reset('admin')));
+    for(const uid of [null,'unknown','disabled','monitor','settings','operate','full']){await fail(get(ref(db(uid),base+'/commands')));await fail(set(ref(db(uid),base+'/commands/wifiReset'),reset(uid||'anon')));}
     for(const uid of ['monitor','settings','operate','full','unknown']){
       await fail(update(ref(db(uid),'access/'+uid),{role:'admin'}));await fail(update(ref(db(uid),'access/'+uid),{'permissions/operate':true}));await fail(set(ref(db(uid),'access/injected'),user(true,true,true)));
     }

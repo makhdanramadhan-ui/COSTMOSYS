@@ -307,6 +307,25 @@
         },
         "status": {
           ".read": "$device == 'cow-sprinkler-01' && (auth != null && root.child('access').child(auth.uid).child('enabled').val() == true && root.child('access').child(auth.uid).child('permissions/monitor').val() == true && (root.child('access').child(auth.uid).child('role').val() == 'admin' || root.child('access').child(auth.uid).child('permissions/monitor').val() == true))"
+        },
+        "commands": {
+          ".read": "$device == 'cow-sprinkler-01' && (auth != null && root.child('access').child(auth.uid).child('enabled').val() == true && root.child('access').child(auth.uid).child('role').val() == 'admin')",
+          "wifiReset": {
+            ".write": "$device == 'cow-sprinkler-01' && (auth != null && root.child('access').child(auth.uid).child('enabled').val() == true && root.child('access').child(auth.uid).child('role').val() == 'admin')",
+            ".validate": "newData.hasChildren(['id','at','by'])",
+            "id": {
+              ".validate": "newData.isString() && newData.val().length >= 8 && newData.val().length <= 40"
+            },
+            "at": {
+              ".validate": "newData.val() == now"
+            },
+            "by": {
+              ".validate": "newData.val() == auth.uid"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
         }
       }
     }

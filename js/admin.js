@@ -92,7 +92,7 @@
   window.SCSAdmin={sync(){
     const current=++epoch;stop?.();stop=null;expanded.clear();if(deleteDialog.open)deleteDialog.close('cancel');
     el('userList').replaceChildren();el('userCount').textContent='— akun';el('newUserPassword').value='';status('');
-    syncCurrentAccount();
+    syncCurrentAccount();window.SCSEspWifi.sync(allowed());
     if(!allowed())return;status('Memuat akun…');
     try{stop=SCSFirebase.subscribeUsers(users=>{if(current!==epoch||!allowed())return;render(users);if(el('adminStatus').textContent==='Memuat akun…')status('');},()=>{if(current===epoch){el('userList').replaceChildren();el('userCount').textContent='— akun';status('Daftar akun tidak dapat dimuat. Periksa koneksi.');}});}
     catch(error){status(message(error));}

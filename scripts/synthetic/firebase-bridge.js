@@ -322,6 +322,30 @@
     directory.delete(uid);
     emitUsers();
   }
+  const espStatus = { online: true, ssid: 'Kandang-WiFi', wifiSaved: ['Kandang-WiFi', 'Hotspot-HP', 'Rumah-Pengelola'], lastSeen: nowMs() };
+  let espCommands = {};
+  let wifiListeners = [];
+  const emitWifi = () => wifiListeners.forEach(({ onStatus, onCommands }) => { onStatus({ ...espStatus }); onCommands({ ...espCommands }); });
+  setInterval(() => { if (espStatus.ssid) { espStatus.lastSeen = nowMs(); emitWifi(); } }, 30000);
+  function subscribeWifiReset(onStatus, onCommands) {
+    need('admin');
+    const entry = { onStatus, onCommands };
+    wifiListeners.push(entry);
+    setTimeout(emitWifi, 120);
+    return () => { wifiListeners = wifiListeners.filter(item => item !== entry); };
+  }
+  async function requestWifiReset() {
+    need('admin');
+    const id = crypto.randomUUID();
+    espCommands = { ...espCommands, wifiReset: { id, at: nowMs(), by: user.uid } };
+    emitWifi();
+    setTimeout(() => {
+      espCommands = { wifiResetAck: { id, result: 'accepted', ssid: espStatus.ssid, ts: nowMs() } };
+      espStatus.ssid = '';
+      emitWifi();
+    }, 2500);
+    return id;
+  }
   function b64Url(str){
     const raw=typeof btoa==='function'?btoa(unescape(encodeURIComponent(str))):Buffer.from(str,'utf8').toString('base64');
     return raw.replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
@@ -350,7 +374,7 @@
     }
     return rows;
   }
-  window.SCSFirebase = { connect, login, logout, getIdToken, readHerdDaysRange, readTelemetryLogsRange, pushControl, pushOverride, pushEvent, subscribeUsers, saveUser, createUser, removeUserAccess, now: nowMs };
+  window.SCSFirebase = { connect, login, logout, getIdToken, readHerdDaysRange, readTelemetryLogsRange, pushControl, pushOverride, pushEvent, subscribeUsers, saveUser, createUser, removeUserAccess, subscribeWifiReset, requestWifiReset, now: nowMs };
   window.SCS_SYNTHETIC = { scenario, liveBaseUrl: '', accounts: Object.keys(accounts), advance(seconds){
     if(!Number.isFinite(seconds)||seconds<0||seconds>86400)throw new Error('Rentang waktu sintetis tidak valid.');
     if(frozenClock!==null)frozenClock+=seconds*1000;else clockOffset+=seconds*1000;

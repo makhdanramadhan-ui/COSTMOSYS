@@ -102,6 +102,17 @@ async function createUser(record,password){
     try{await deleteApp(app);}catch{}
   }
 }
+function subscribeWifiReset(onStatus,onCommands,onError){
+  need('admin');
+  const offs=[onValue(ref(db,base()+'/status'),snap=>onStatus(snap.val()),onError),onValue(ref(db,base()+'/commands'),snap=>onCommands(snap.val()),onError)];
+  return ()=>offs.forEach(off=>off());
+}
+async function requestWifiReset(){
+  need('admin');
+  const id=crypto.randomUUID();
+  await set(ref(db,base()+'/commands/wifiReset'),{id,at:serverTimestamp(),by:auth.currentUser.uid});
+  return id;
+}
 async function removeUserAccess(uid){
   need('admin');if(uid===auth.currentUser.uid)throw new Error('Akun sendiri tidak dapat dihapus.');
   return remove(ref(db,`access/${uid}`));
@@ -123,4 +134,4 @@ async function readTelemetryLogsRange(startMs,endMs){
   snap.forEach(child=>{const raw=child.val();if(raw&&typeof raw.ts==='number')rows.push(SCSTelemetry.logRow(raw));});
   return rows;
 }
-window.SCSFirebase={connect,login,logout:()=>signOut(auth),getIdToken,readHerdDaysRange,readTelemetryLogsRange,pushControl,pushOverride,pushEvent,subscribeUsers,saveUser,createUser,removeUserAccess,now};
+window.SCSFirebase={connect,login,logout:()=>signOut(auth),getIdToken,readHerdDaysRange,readTelemetryLogsRange,pushControl,pushOverride,pushEvent,subscribeUsers,saveUser,createUser,removeUserAccess,subscribeWifiReset,requestWifiReset,now};

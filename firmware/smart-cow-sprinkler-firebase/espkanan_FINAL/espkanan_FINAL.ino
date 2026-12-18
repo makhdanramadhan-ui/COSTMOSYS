@@ -58,17 +58,20 @@ constexpr uint32_t LINK_COOLDOWN_MS = 10000;
 constexpr uint8_t WIFI_MAX_ATTEMPTS = 5;
 constexpr uint32_t WIFI_CONNECT_WINDOW_MS = 20000;
 constexpr uint32_t WIFI_SETUP_WINDOW_MS = 180000;
+constexpr uint32_t WIFI_RESET_WINDOW_MS = 300000;
+constexpr uint32_t WIFI_RESET_MAX_AGE_MS = 120000;
 constexpr uint16_t FIREBASE_TIMEOUT_MS = 4000;
 constexpr uint32_t WEATHER_REFRESH_MS = 600000;
 constexpr uint32_t WEATHER_MAX_AGE_MS = 3600000;
 constexpr double BARN_LAT = -6.5564717;
 constexpr double BARN_LON = 106.7178346;
 #define OPENWEATHER_KEY "GANTI_OPENWEATHER_KEY"
-constexpr uint8_t MAX_SAVED_WIFI = 3;
+constexpr uint8_t LEGACY_SAVED_WIFI = 3;
+constexpr uint8_t MAX_SAVED_WIFI = 5;
 constexpr uint16_t DNS_PORT = 53;
 constexpr uint32_t WIFI_STORE_MAGIC = 0x57464331;
 constexpr uint8_t MAX_SLOTS = 6;
-const char FW_VERSION[] = "3.3.0-link-retry";
+const char FW_VERSION[] = "3.4.0-wifi-reset";
 constexpr uint8_t CONTROL_POLICY_VERSION = 3;
 constexpr uint8_t CONTROL_CAPABILITY_VERSION = 4;
 
@@ -192,6 +195,11 @@ struct WifiStore {
   uint8_t count;
   WifiCred list[MAX_SAVED_WIFI];
 };
+struct LegacyWifiStore {
+  uint32_t magic;
+  uint8_t count;
+  WifiCred list[LEGACY_SAVED_WIFI];
+};
 enum PortalConnectState : uint8_t {
   PORTAL_IDLE = 0,
   PORTAL_CONNECTING = 1,
@@ -211,6 +219,10 @@ volatile bool otaLeftSent = false;
 uint16_t otaLeftSeq = 0;
 OtaCmdPacket otaLeftCmd = {};
 volatile bool wifiConnectingFlag = false;
+volatile bool wifiResetRequested = false;
+char wifiResetSkipSsid[33] = "";
+uint32_t wifiResetAt = 0;
+char lastWifiResetId[41] = "";
 enum WifiPhase : uint8_t { WIFI_UP, WIFI_NOTICE, WIFI_TRYING, WIFI_COOLDOWN, WIFI_AP_MODE };
 volatile uint8_t wifiPhase = WIFI_UP;
 volatile uint8_t wifiAttempt = 0;
@@ -994,11 +1006,44 @@ void sendStatus(const Snapshot &state) {
   doc["complete"] = state.complete;
   doc["ssr"] = state.relayOn ? 1 : 0;
   doc["channel"] = WiFi.channel();
+  doc["ssid"] = WiFi.SSID();
+  JsonArray saved = doc["wifiSaved"].to<JsonArray>();
+  for (int i = 0; i < wifiStore.count; i++) saved.add(wifiStore.list[i].ssid);
   doc["measuredTs"] = measuredTimestamp(state.capturedAt);
   fillHumidity(doc, state);
   String body;
   serializeJson(doc, body);
   fbWrite("status", body);
+}
+
+void pollWifiReset() {
+  String body = fbGet("commands/wifiReset");
+  if (!body.length() || body == "null") return;
+  JsonDocument doc;
+  const char *id = "";
+  if (!deserializeJson(doc, body) && doc.is<JsonObject>()) id = doc["id"] | "";
+  if (!id[0] || strlen(id) >= sizeof(lastWifiResetId) || !strcmp(id, lastWifiResetId)) {
+    fbWrite("commands/wifiReset", "null");
+    return;
+  }
+  time_t nowSec = time(nullptr);
+  if (nowSec < 1700000000) return;
+  double ageMs = double(nowSec) * 1000.0 - (doc["at"] | 0.0);
+  bool fresh = fabs(ageMs) < double(WIFI_RESET_MAX_AGE_MS);
+  JsonDocument ack;
+  ack["id"] = id;
+  ack["result"] = fresh ? "accepted" : "expired";
+  ack["ssid"] = WiFi.SSID();
+  ack["ts"][".sv"] = "timestamp";
+  String ackBody;
+  serializeJson(ack, ackBody);
+  if (!fbWrite("commands/wifiResetAck", ackBody)) return;
+  strlcpy(lastWifiResetId, id, sizeof(lastWifiResetId));
+  fbWrite("commands/wifiReset", "null");
+  if (fresh) {
+    Serial.println("Reset Wi-Fi diminta dari dashboard.");
+    wifiResetRequested = true;
+  }
 }
 
 bool sendEvent(const RelayEvent &event) {
@@ -1129,10 +1174,21 @@ void saveWifiStore() {
 
 void loadWifiStore() {
   bool ok = wifiPrefs.begin("wifi-cfg", false);
-  bool valid = ok && wifiPrefs.isKey("store") &&
-    wifiPrefs.getBytesLength("store") == sizeof(wifiStore) &&
+  size_t storedLength = ok && wifiPrefs.isKey("store") ? wifiPrefs.getBytesLength("store") : 0;
+  bool valid = storedLength == sizeof(wifiStore) &&
     wifiPrefs.getBytes("store", &wifiStore, sizeof(wifiStore)) == sizeof(wifiStore) &&
     wifiStore.magic == WIFI_STORE_MAGIC && wifiStore.count <= MAX_SAVED_WIFI;
+  if (!valid && storedLength == sizeof(LegacyWifiStore)) {
+    LegacyWifiStore legacy = {};
+    if (wifiPrefs.getBytes("store", &legacy, sizeof(legacy)) == sizeof(legacy) &&
+        legacy.magic == WIFI_STORE_MAGIC && legacy.count <= LEGACY_SAVED_WIFI) {
+      wifiStore = {};
+      wifiStore.count = legacy.count;
+      memcpy(wifiStore.list, legacy.list, sizeof(legacy.list));
+      saveWifiStore();
+      valid = true;
+    }
+  }
   if (!valid) {
     wifiStore = {};
     wifiStore.magic = WIFI_STORE_MAGIC;
@@ -1485,6 +1541,20 @@ void stopAp() {
   Serial.println("AP dimatikan; Wi-Fi STA terhubung (HTTP OTA tetap aktif di LAN).");
 }
 
+bool wifiResetSkipActive(uint32_t now) {
+  return wifiResetSkipSsid[0] && uint32_t(now - wifiResetAt) < WIFI_RESET_WINDOW_MS;
+}
+
+int savedWifiCandidate(uint8_t attempt, uint32_t now) {
+  int candidates[MAX_SAVED_WIFI];
+  int count = 0;
+  bool skip = wifiResetSkipActive(now);
+  for (int i = 0; i < wifiStore.count; i++) {
+    if (!skip || strcmp(wifiStore.list[i].ssid, wifiResetSkipSsid) != 0) candidates[count++] = i;
+  }
+  return count ? candidates[(attempt - 1) % count] : -1;
+}
+
 void wifiTask(void *) {
   loadWifiStore();
   WiFi.setAutoReconnect(false);
@@ -1540,6 +1610,24 @@ void wifiTask(void *) {
       vTaskDelay(pdMS_TO_TICKS(10));
       continue;
     }
+    if (wifiResetRequested) {
+      wifiResetRequested = false;
+      strlcpy(wifiResetSkipSsid, WiFi.SSID().c_str(), sizeof(wifiResetSkipSsid));
+      wifiResetAt = now;
+      WiFi.disconnect(false, false);
+      for (int i = 0; i < 50 && WiFi.status() == WL_CONNECTED; i++) vTaskDelay(pdMS_TO_TICKS(20));
+      ensureApChannel();
+      startAp();
+      bootSequenceDone = true;
+      wasConnected = false;
+      connecting = false;
+      wifiAttempt = 1;
+      wifiPhase = wifiStore.count > 0 ? WIFI_NOTICE : WIFI_AP_MODE;
+      phaseAt = now;
+      Serial.printf("Reset Wi-Fi: lepas %s, coba Wi-Fi tersimpan lain lalu AP pairing.\n", wifiResetSkipSsid);
+      vTaskDelay(pdMS_TO_TICKS(10));
+      continue;
+    }
     bool connected = WiFi.status() == WL_CONNECTED;
     if (connected) {
       wifiPhase = WIFI_UP;
@@ -1548,6 +1636,7 @@ void wifiTask(void *) {
         wasConnected = true;
         connecting = false;
         bootSequenceDone = true;
+        wifiResetSkipSsid[0] = '\0';
         String curSsid = WiFi.SSID();
         for (int i = 0; i < wifiStore.count; i++) {
           if (curSsid == wifiStore.list[i].ssid) {
@@ -1580,8 +1669,18 @@ void wifiTask(void *) {
       if (wifiPhase != WIFI_UP && wifiStore.count > 0) {
         switch (wifiPhase) {
           case WIFI_NOTICE:
+            if (wifiResetSkipActive(now) && WiFi.softAPgetStationNum() > 0) {
+              phaseAt = now;
+              break;
+            }
             if (uint32_t(now - phaseAt) >= LINK_NOTICE_MS) {
-              connectIdx = (wifiAttempt - 1) % wifiStore.count;
+              int candidate = savedWifiCandidate(wifiAttempt, now);
+              if (candidate < 0) {
+                wifiPhase = WIFI_AP_MODE;
+                phaseAt = now;
+                break;
+              }
+              connectIdx = uint8_t(candidate);
               Serial.printf("Mencoba Wi-Fi %s (%u/%u)\n", wifiStore.list[connectIdx].ssid,
                 unsigned(wifiAttempt), unsigned(WIFI_MAX_ATTEMPTS));
               WiFi.begin(wifiStore.list[connectIdx].ssid, wifiStore.list[connectIdx].pass);
@@ -1695,6 +1794,7 @@ void firebaseTask(void *) {
         if (parseControl(body, cfg)) xQueueOverwrite(controlQueue, &cfg);
         else Serial.println("Control tidak valid; mempertahankan pengaturan sebelumnya.");
       }
+      pollWifiReset();
     }
     if (uint32_t(millis() - lastLog) >= LOG_MS && xQueuePeek(snapshotQueue, &state, 0) == pdTRUE) {
       lastLog = millis();
