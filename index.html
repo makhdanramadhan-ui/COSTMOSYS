@@ -16,7 +16,7 @@
   <script>
   try { document.documentElement.dataset.theme = localStorage.getItem('scs_theme') === 'dark' ? 'dark' : 'light'; } catch {}
   </script>
-  <link rel="stylesheet" href="css/style.css?v=80" />
+  <link rel="stylesheet" href="css/style.css?v=81" />
 </head>
 <body>
 <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -386,7 +386,7 @@
         </article>
         <div class="admin-accounts">
           <article class="card current-account" aria-labelledby="currentAccountTitle"><h2 id="currentAccountTitle">Akun saat ini:</h2><div class="current-account-identity user-heading"><span id="currentAccountAvatar" class="user-avatar" aria-hidden="true"></span><div class="user-identity"><div class="user-name"><b id="currentAccountName"></b><span id="currentAccountRole" class="user-role"></span></div><span id="currentAccountEmail" class="user-email"></span></div><span id="currentAccountState" class="user-state"></span></div></article>
-          <article id="espWifiCard" class="card esp-wifi-card" aria-labelledby="espWifiTitle" hidden><div class="esp-wifi-head"><div><h2 id="espWifiTitle">Wi-Fi ESP Kanan</h2><p class="hint">Pindah jaringan tanpa menghapus Wi-Fi tersimpan.</p></div><span id="espWifiState" class="user-state">Offline</span></div><dl class="esp-wifi-facts"><div><dt>Jaringan</dt><dd id="espWifiSsid">Tidak terhubung</dd></div><div><dt>Terakhir terlihat</dt><dd id="espWifiSeen">Belum ada data</dd></div></dl><div class="esp-wifi-saved"><h3>Wi-Fi tersimpan</h3><ul id="espWifiSaved" class="esp-wifi-chips"></ul></div><p id="espWifiFeedback" class="esp-wifi-feedback" role="status" aria-live="polite"></p><div class="esp-wifi-actions"><button id="btnWifiReset" class="btn blue small" type="button" disabled>Reset Wi-Fi</button></div></article>
+          <article id="espWifiCard" class="card esp-wifi-card" aria-labelledby="espWifiTitle" hidden><div class="esp-wifi-head"><div><h2 id="espWifiTitle">Wi-Fi ESP Kanan</h2><p class="hint">Pindai, pindah, atau reset Wi-Fi tanpa menghapus Wi-Fi tersimpan.</p></div><span id="espWifiState" class="user-state">Offline</span></div><dl class="esp-wifi-facts"><div><dt>Jaringan</dt><dd id="espWifiSsid">Tidak terhubung</dd></div><div><dt>Terakhir terlihat</dt><dd id="espWifiSeen">Belum ada data</dd></div></dl><div class="esp-wifi-saved"><h3>Wi-Fi tersimpan</h3><ul id="espWifiSaved" class="esp-wifi-chips"></ul><p id="espWifiSavedHint" class="hint"></p></div><section id="espWifiNearby" class="esp-wifi-nearby" aria-labelledby="espWifiNearbyTitle" hidden><div class="esp-wifi-nearby-head"><h3 id="espWifiNearbyTitle">Wi-Fi di sekitar ESP</h3><span id="espWifiNearbyTime" class="hint"></span></div><ul id="espWifiNearbyList" class="esp-wifi-networks"></ul></section><form id="espWifiJoin" class="esp-wifi-join" hidden><label for="espWifiPass" id="espWifiJoinTitle">Password Wi-Fi</label><input id="espWifiPass" type="password" minlength="8" maxlength="64" autocomplete="off" required/><p id="espWifiJoinNote" class="hint"></p><div class="esp-wifi-join-actions"><button id="btnWifiJoinCancel" class="btn small" type="button">Batal</button><button class="btn blue small" type="submit">Sambungkan</button></div></form><p id="espWifiFeedback" class="esp-wifi-feedback" role="status" aria-live="polite"></p><div class="esp-wifi-actions"><button id="btnWifiScan" class="btn small" type="button" disabled>Pindai Wi-Fi</button><button id="btnWifiReset" class="btn blue small" type="button" disabled>Reset Wi-Fi</button></div></article>
           <article class="card admin-directory" aria-labelledby="userListTitle"><div class="admin-directory-head"><div><h2 id="userListTitle" tabindex="-1">Daftar Akun:</h2><p class="hint">Buka Tindakan untuk mengelola akses User.</p></div><span id="userCount" class="admin-count">— akun</span></div><div id="userList" class="user-list"></div><p class="admin-directory-note"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>Akun Admin dikelola melalui Firebase Console.</p></article>
         </div>
       </section>
@@ -488,12 +488,12 @@ window.addEventListener('error', function (e) {
   }
 }, true);
 </script>
-<script type="module" src="js/firebase.js?v=50"></script>
+<script type="module" src="js/firebase.js?v=51"></script>
 <script src="js/app.js?v=83"></script>
-<script src="js/esp-wifi.js?v=2"></script>
+<script src="js/esp-wifi.js?v=3"></script>
 <script src="js/admin.js?v=48"></script>
 <script src="js/ota.js?v=1"></script>
 <script src="js/pwa.js?v=1"></script>
-<script src="js/i18n.js?v=5"></script>
+<script src="js/i18n.js?v=6"></script>
 </body>
 </html>

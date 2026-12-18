@@ -47,7 +47,11 @@ const projectId='demo-smartcow-access',base='devices/cow-sprinkler-01';
     for(const bad of [{...reset('admin'),at:1},{...reset('admin'),by:'full'},{...reset('admin'),id:'short'},{...reset('admin'),extra:1}])await fail(set(ref(admin,base+'/commands/wifiReset'),bad));
     await fail(set(ref(admin,base+'/commands/wifiResetAck'),{id:'reset-0001',result:'accepted'}));
     await fail(set(ref(admin,'devices/other/commands/wifiReset'),reset('admin')));
-    for(const uid of [null,'unknown','disabled','monitor','settings','operate','full']){await fail(get(ref(db(uid),base+'/commands')));await fail(set(ref(db(uid),base+'/commands/wifiReset'),reset(uid||'anon')));}
+    for(const uid of [null,'unknown','disabled','monitor','settings','operate','full']){await fail(get(ref(db(uid),base+'/commands')));await fail(set(ref(db(uid),base+'/commands/wifiReset'),reset(uid||'anon')));await fail(set(ref(db(uid),base+'/commands/wifi'),{id:'wifi-0001',action:'scan',at:serverTimestamp(),by:uid||'anon'}));}
+    const wifi=extra=>({id:'wifi-0001',at:serverTimestamp(),by:'admin',...extra});
+    for(const ok of [{action:'scan'},{action:'connect',ssid:'ciwak'},{action:'connect',ssid:'Hotspot',pass:'rahasia123'}])await pass(set(ref(admin,base+'/commands/wifi'),wifi(ok)));
+    for(const bad of [{action:'connect'},{action:'reboot'},{action:'connect',ssid:''},{action:'connect',ssid:'x'.repeat(33)},{action:'connect',ssid:'a',pass:'x'.repeat(65)},{action:'scan',extra:1},{action:'scan',at:1}])await fail(set(ref(admin,base+'/commands/wifi'),wifi(bad)));
+    await fail(set(ref(admin,base+'/commands/wifiResult'),{id:'wifi-0001',result:'ok'}));
     for(const uid of ['monitor','settings','operate','full','unknown']){
       await fail(update(ref(db(uid),'access/'+uid),{role:'admin'}));await fail(update(ref(db(uid),'access/'+uid),{'permissions/operate':true}));await fail(set(ref(db(uid),'access/injected'),user(true,true,true)));
     }

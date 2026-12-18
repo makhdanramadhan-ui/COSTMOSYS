@@ -71,7 +71,7 @@ constexpr uint8_t MAX_SAVED_WIFI = 5;
 constexpr uint16_t DNS_PORT = 53;
 constexpr uint32_t WIFI_STORE_MAGIC = 0x57464331;
 constexpr uint8_t MAX_SLOTS = 6;
-const char FW_VERSION[] = "3.4.0-wifi-reset";
+const char FW_VERSION[] = "3.5.0-wifi-remote";
 constexpr uint8_t CONTROL_POLICY_VERSION = 3;
 constexpr uint8_t CONTROL_CAPABILITY_VERSION = 4;
 
@@ -223,6 +223,16 @@ volatile bool wifiResetRequested = false;
 char wifiResetSkipSsid[33] = "";
 uint32_t wifiResetAt = 0;
 char lastWifiResetId[41] = "";
+struct RemoteWifiCred { char ssid[33]; char pass[65]; };
+volatile bool remoteScanRequested = false;
+volatile bool remoteConnectRequested = false;
+volatile bool remoteResultReady = false;
+bool remoteScanActive = false;
+bool remoteConnectActive = false;
+RemoteWifiCred remoteConnectCred = {};
+char remoteCommandId[41] = "";
+char lastWifiCommandId[41] = "";
+char remoteResultJson[1600] = "";
 enum WifiPhase : uint8_t { WIFI_UP, WIFI_NOTICE, WIFI_TRYING, WIFI_COOLDOWN, WIFI_AP_MODE };
 volatile uint8_t wifiPhase = WIFI_UP;
 volatile uint8_t wifiAttempt = 0;
@@ -1016,20 +1026,22 @@ void sendStatus(const Snapshot &state) {
   fbWrite("status", body);
 }
 
-void pollWifiReset() {
-  String body = fbGet("commands/wifiReset");
-  if (!body.length() || body == "null") return;
-  JsonDocument doc;
-  const char *id = "";
-  if (!deserializeJson(doc, body) && doc.is<JsonObject>()) id = doc["id"] | "";
+int commandFreshness(JsonObjectConst cmd) {
+  time_t nowSec = time(nullptr);
+  if (nowSec < 1700000000) return -1;
+  double ageMs = double(nowSec) * 1000.0 - (cmd["at"] | 0.0);
+  return fabs(ageMs) < double(WIFI_RESET_MAX_AGE_MS) ? 1 : 0;
+}
+
+void handleWifiResetCommand(JsonObjectConst cmd) {
+  const char *id = cmd["id"] | "";
   if (!id[0] || strlen(id) >= sizeof(lastWifiResetId) || !strcmp(id, lastWifiResetId)) {
     fbWrite("commands/wifiReset", "null");
     return;
   }
-  time_t nowSec = time(nullptr);
-  if (nowSec < 1700000000) return;
-  double ageMs = double(nowSec) * 1000.0 - (doc["at"] | 0.0);
-  bool fresh = fabs(ageMs) < double(WIFI_RESET_MAX_AGE_MS);
+  int freshness = commandFreshness(cmd);
+  if (freshness < 0) return;
+  bool fresh = freshness > 0;
   JsonDocument ack;
   ack["id"] = id;
   ack["result"] = fresh ? "accepted" : "expired";
@@ -1044,6 +1056,88 @@ void pollWifiReset() {
     Serial.println("Reset Wi-Fi diminta dari dashboard.");
     wifiResetRequested = true;
   }
+}
+
+bool writeWifiResult(const char *id, const char *action, const char *result, const char *ssid, const char *reason) {
+  JsonDocument doc;
+  doc["id"] = id;
+  doc["action"] = action;
+  doc["result"] = result;
+  doc["ssid"] = ssid;
+  doc["reason"] = reason;
+  doc["ts"][".sv"] = "timestamp";
+  String body;
+  serializeJson(doc, body);
+  return fbWrite("commands/wifiResult", body);
+}
+
+bool savedWifiPass(const char *ssid, char *out, size_t size) {
+  for (int i = 0; i < wifiStore.count; i++) {
+    if (!strcmp(wifiStore.list[i].ssid, ssid)) {
+      strlcpy(out, wifiStore.list[i].pass, size);
+      return true;
+    }
+  }
+  return false;
+}
+
+void handleWifiCommand(JsonObjectConst cmd) {
+  const char *id = cmd["id"] | "";
+  if (!id[0] || strlen(id) >= sizeof(lastWifiCommandId) || !strcmp(id, lastWifiCommandId)) {
+    fbWrite("commands/wifi", "null");
+    return;
+  }
+  int freshness = commandFreshness(cmd);
+  if (freshness < 0) return;
+  const char *action = cmd["action"] | "";
+  const char *ssid = cmd["ssid"] | "";
+  strlcpy(lastWifiCommandId, id, sizeof(lastWifiCommandId));
+  fbWrite("commands/wifi", "null");
+  if (!freshness) {
+    writeWifiResult(id, action, "expired", ssid, "");
+    return;
+  }
+  if (remoteScanRequested || remoteScanActive || remoteConnectRequested || remoteConnectActive || remoteResultReady) {
+    writeWifiResult(id, action, "busy", ssid, "ESP masih memproses perintah Wi-Fi sebelumnya");
+    return;
+  }
+  if (!strcmp(action, "scan")) {
+    strlcpy(remoteCommandId, id, sizeof(remoteCommandId));
+    remoteScanRequested = true;
+    return;
+  }
+  size_t ssidLength = strlen(ssid);
+  if (strcmp(action, "connect") || !ssidLength || ssidLength > 32) {
+    writeWifiResult(id, action, "fail", ssid, "Perintah tidak valid");
+    return;
+  }
+  RemoteWifiCred cred = {};
+  strlcpy(cred.ssid, ssid, sizeof(cred.ssid));
+  if (cmd["pass"].is<const char *>()) {
+    const char *pass = cmd["pass"];
+    if (strlen(pass) > 64) {
+      writeWifiResult(id, action, "fail", ssid, "Password terlalu panjang");
+      return;
+    }
+    strlcpy(cred.pass, pass, sizeof(cred.pass));
+  } else if (!savedWifiPass(ssid, cred.pass, sizeof(cred.pass))) {
+    writeWifiResult(id, action, "fail", ssid, "Wi-Fi belum tersimpan; masukkan password");
+    return;
+  }
+  if (!writeWifiResult(id, action, "connecting", ssid, "")) return;
+  remoteConnectCred = cred;
+  strlcpy(remoteCommandId, id, sizeof(remoteCommandId));
+  remoteConnectRequested = true;
+  Serial.printf("Pindah Wi-Fi ke %s diminta dari dashboard.\n", cred.ssid);
+}
+
+void pollCommands() {
+  String body = fbGet("commands");
+  if (!body.length() || body == "null") return;
+  JsonDocument doc;
+  if (deserializeJson(doc, body) || !doc.is<JsonObject>()) return;
+  if (!doc["wifiReset"].isNull()) handleWifiResetCommand(doc["wifiReset"].as<JsonObjectConst>());
+  if (!doc["wifi"].isNull()) handleWifiCommand(doc["wifi"].as<JsonObjectConst>());
 }
 
 bool sendEvent(const RelayEvent &event) {
@@ -1277,6 +1371,34 @@ void handleStatus() {
   webServer.send(200, "application/json", out);
 }
 
+void appendScanResults(JsonArray arr, int n, size_t maxNetworks) {
+  int indices[32];
+  int count = n < 32 ? n : 32;
+  for (int i = 0; i < count; i++) indices[i] = i;
+  for (int i = 0; i < count; i++) {
+    for (int j = i + 1; j < count; j++) {
+      if (WiFi.RSSI(indices[j]) > WiFi.RSSI(indices[i])) {
+        int tmp = indices[i];
+        indices[i] = indices[j];
+        indices[j] = tmp;
+      }
+    }
+  }
+  for (int i = 0; i < count && arr.size() < maxNetworks; i++) {
+    String s = WiFi.SSID(indices[i]);
+    if (!s.length()) continue;
+    bool dup = false;
+    for (JsonObject item : arr) {
+      if (item["ssid"] == s) { dup = true; break; }
+    }
+    if (dup) continue;
+    JsonObject obj = arr.add<JsonObject>();
+    obj["ssid"] = s;
+    obj["rssi"] = WiFi.RSSI(indices[i]);
+    obj["secured"] = WiFi.encryptionType(indices[i]) != WIFI_AUTH_OPEN;
+  }
+}
+
 void handleScanGet() {
   int n = WiFi.scanComplete();
   JsonDocument doc;
@@ -1289,32 +1411,7 @@ void handleScanGet() {
     doc["networks"].to<JsonArray>();
   } else {
     doc["scanning"] = false;
-    JsonArray arr = doc["networks"].to<JsonArray>();
-    int indices[32];
-    int count = n < 32 ? n : 32;
-    for (int i = 0; i < count; i++) indices[i] = i;
-    for (int i = 0; i < count; i++) {
-      for (int j = i + 1; j < count; j++) {
-        if (WiFi.RSSI(indices[j]) > WiFi.RSSI(indices[i])) {
-          int tmp = indices[i];
-          indices[i] = indices[j];
-          indices[j] = tmp;
-        }
-      }
-    }
-    for (int i = 0; i < count; i++) {
-      String s = WiFi.SSID(indices[i]);
-      if (!s.length()) continue;
-      bool dup = false;
-      for (JsonObject item : arr) {
-        if (item["ssid"] == s) { dup = true; break; }
-      }
-      if (dup) continue;
-      JsonObject obj = arr.add<JsonObject>();
-      obj["ssid"] = s;
-      obj["rssi"] = WiFi.RSSI(indices[i]);
-      obj["secured"] = WiFi.encryptionType(indices[i]) != WIFI_AUTH_OPEN;
-    }
+    appendScanResults(doc["networks"].to<JsonArray>(), n, 32);
     WiFi.scanDelete();
   }
   String out;
@@ -1358,6 +1455,12 @@ void handleConnectPost() {
     webServer.send(400, "application/json", "{\"error\":\"invalid_length\"}");
     return;
   }
+  remoteConnectActive = false;
+  beginWifiConnect(ssid.c_str(), pass.c_str());
+  webServer.send(200, "application/json", "{\"started\":true}");
+}
+
+void beginWifiConnect(const char *ssid, const char *pass) {
   hadPrevCred = false;
   if (WiFi.status() == WL_CONNECTED) {
     String cur = WiFi.SSID();
@@ -1370,8 +1473,8 @@ void handleConnectPost() {
       }
     }
   }
-  strlcpy(pendingSsid, ssid.c_str(), sizeof(pendingSsid));
-  strlcpy(pendingPass, pass.c_str(), sizeof(pendingPass));
+  strlcpy(pendingSsid, ssid, sizeof(pendingSsid));
+  strlcpy(pendingPass, pass, sizeof(pendingPass));
   portalFailReason[0] = '\0';
   portalNewIp[0] = '\0';
   portalNewChannel = 0;
@@ -1381,7 +1484,32 @@ void handleConnectPost() {
   portalConnectStart = millis();
   WiFi.disconnect(false, false);
   WiFi.begin(pendingSsid, pendingPass);
-  webServer.send(200, "application/json", "{\"started\":true}");
+}
+
+void publishRemoteResult(JsonDocument &doc) {
+  doc["id"] = remoteCommandId;
+  doc["ts"][".sv"] = "timestamp";
+  serializeJson(doc, remoteResultJson, sizeof(remoteResultJson));
+  remoteResultReady = true;
+}
+
+void publishRemoteScan(int n) {
+  JsonDocument doc;
+  doc["action"] = "scan";
+  doc["result"] = n >= 0 ? "ok" : "fail";
+  appendScanResults(doc["networks"].to<JsonArray>(), n > 0 ? n : 0, 15);
+  publishRemoteResult(doc);
+}
+
+void publishRemoteConnect(bool ok) {
+  JsonDocument doc;
+  doc["action"] = "connect";
+  doc["result"] = ok ? "ok" : "fail";
+  doc["ssid"] = pendingSsid;
+  doc["reason"] = ok ? "" : portalFailReason;
+  doc["fallback"] = ok ? "" : (hadPrevCred ? prevSsid : "");
+  publishRemoteResult(doc);
+  remoteConnectActive = false;
 }
 
 void handleForgetPost() {
@@ -1594,10 +1722,12 @@ void wifiTask(void *) {
         connecting = false;
         Serial.printf("Wi-Fi %s | kanal %d\n", portalNewIp, portalNewChannel);
         printPairingInfo();
+        if (remoteConnectActive) publishRemoteConnect(true);
       } else if (uint32_t(now - portalConnectStart) >= WIFI_CONNECT_WINDOW_MS) {
         strlcpy(portalFailReason, mapDisconnectReason(lastDisconnectReason), sizeof(portalFailReason));
         portalState = PORTAL_FAIL;
         portalConnecting = false;
+        if (remoteConnectActive) publishRemoteConnect(false);
         WiFi.disconnect(false, false);
         if (hadPrevCred) {
           WiFi.begin(prevSsid, prevPass);
@@ -1609,6 +1739,30 @@ void wifiTask(void *) {
       }
       vTaskDelay(pdMS_TO_TICKS(10));
       continue;
+    }
+    if (remoteConnectRequested) {
+      remoteConnectRequested = false;
+      remoteConnectActive = true;
+      wasConnected = false;
+      connecting = false;
+      beginWifiConnect(remoteConnectCred.ssid, remoteConnectCred.pass);
+      memset(&remoteConnectCred, 0, sizeof(remoteConnectCred));
+      vTaskDelay(pdMS_TO_TICKS(10));
+      continue;
+    }
+    if (remoteScanRequested && WiFi.scanComplete() != WIFI_SCAN_RUNNING) {
+      remoteScanRequested = false;
+      WiFi.scanDelete();
+      WiFi.scanNetworks(true);
+      remoteScanActive = true;
+    }
+    if (remoteScanActive) {
+      int found = WiFi.scanComplete();
+      if (found >= 0 || found == WIFI_SCAN_FAILED) {
+        publishRemoteScan(found);
+        WiFi.scanDelete();
+        remoteScanActive = false;
+      }
     }
     if (wifiResetRequested) {
       wifiResetRequested = false;
@@ -1794,7 +1948,8 @@ void firebaseTask(void *) {
         if (parseControl(body, cfg)) xQueueOverwrite(controlQueue, &cfg);
         else Serial.println("Control tidak valid; mempertahankan pengaturan sebelumnya.");
       }
-      pollWifiReset();
+      pollCommands();
+      if (remoteResultReady && fbWrite("commands/wifiResult", String(remoteResultJson))) remoteResultReady = false;
     }
     if (uint32_t(millis() - lastLog) >= LOG_MS && xQueuePeek(snapshotQueue, &state, 0) == pdTRUE) {
       lastLog = millis();

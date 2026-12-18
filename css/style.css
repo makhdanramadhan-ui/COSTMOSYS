@@ -623,12 +623,34 @@ td.cold { color: var(--positive-txt); }
 .esp-wifi-saved { margin-top: 16px; }
 .esp-wifi-saved h3 { margin: 0 0 8px; color: var(--muted); font-size: 12.5px; font-weight: 650; }
 .esp-wifi-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.esp-wifi-chips li { padding: 5px 12px; border: 1px solid var(--line); border-radius: 100px; background: var(--card2); font-size: 13px; overflow-wrap: anywhere; }
-.esp-wifi-chips li.is-current { color: var(--cool-txt); background: var(--cool-bg); border-color: transparent; font-weight: 650; }
-.esp-wifi-chips li.is-empty { color: var(--muted); }
+.esp-wifi-chips li.is-empty { padding: 5px 0; color: var(--muted); font-size: 13px; }
+.esp-wifi-chip { display: inline-flex; align-items: center; min-height: 36px; padding: 5px 14px; border: 1px solid var(--line); border-radius: 100px; color: var(--txt); background: var(--card2); font: inherit; font-size: 13px; overflow-wrap: anywhere; cursor: pointer; transition: border-color .15s, background-color .15s; }
+button.esp-wifi-chip:hover:not(:disabled) { border-color: var(--blue); }
+.esp-wifi-chip:focus-visible { outline: 3px solid var(--cyan); outline-offset: 2px; }
+.esp-wifi-chip:disabled, .esp-wifi-chip.is-current { cursor: default; }
+.esp-wifi-chip.is-current { color: var(--cool-txt); background: var(--cool-bg); border-color: transparent; font-weight: 650; }
+.esp-wifi-chip.is-away:not(.is-current) { color: var(--muted); border-style: dashed; }
+.esp-wifi-saved p.hint { margin: 8px 0 0; font-size: 12.5px; }
+.esp-wifi-saved p.hint:empty { display: none; }
+.esp-wifi-nearby { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.esp-wifi-nearby-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; margin-bottom: 8px; }
+.esp-wifi-nearby-head h3 { margin: 0; color: var(--muted); font-size: 12.5px; font-weight: 650; }
+.esp-wifi-nearby-head .hint { font-size: 12px; }
+.esp-wifi-networks { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.esp-wifi-network { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card2); }
+.esp-wifi-network-info { display: grid; min-width: 0; }
+.esp-wifi-network-info b { overflow-wrap: anywhere; font-size: 14px; }
+.esp-wifi-network-info .hint { font-size: 12.5px; line-height: 1.5; }
+.esp-wifi-network .btn { flex: none; min-height: 40px; }
+.esp-wifi-join { display: grid; gap: 8px; margin-top: 16px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card2); }
+.esp-wifi-join[hidden] { display: none; }
+.esp-wifi-join label { font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
+.esp-wifi-join p.hint { margin: 0; font-size: 12.5px; }
+.esp-wifi-join-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.esp-wifi-join-actions .btn { min-height: 40px; }
 .esp-wifi-feedback { margin: 16px 0 0; font-size: 13.5px; line-height: 1.6; }
 .esp-wifi-feedback:empty { display: none; }
-.esp-wifi-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
+.esp-wifi-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .esp-wifi-actions .btn { min-height: 44px; }
 .current-account { container: current-account / inline-size; }
 .current-account-identity { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }

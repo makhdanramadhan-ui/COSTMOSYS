@@ -52,7 +52,11 @@ const rules={rules:{'.read':false,'.write':false,
     status:{'.read':device('monitor')},
     commands:{'.read':adminDevice,wifiReset:{'.write':adminDevice,'.validate':"newData.hasChildren(['id','at','by'])",
       id:{'.validate':'newData.isString() && newData.val().length >= 8 && newData.val().length <= 40'},at:{'.validate':'newData.val() == now'},
-      by:{'.validate':'newData.val() == auth.uid'},$other:{'.validate':false}}}}}}};
+      by:{'.validate':'newData.val() == auth.uid'},$other:{'.validate':false}},
+    wifi:{'.write':adminDevice,'.validate':"newData.hasChildren(['id','action','at','by']) && (newData.child('action').val() == 'scan' || newData.hasChild('ssid'))",
+      id:{'.validate':'newData.isString() && newData.val().length >= 8 && newData.val().length <= 40'},action:{'.validate':"newData.val() == 'scan' || newData.val() == 'connect'"},
+      ssid:{'.validate':'newData.isString() && newData.val().length >= 1 && newData.val().length <= 32'},pass:{'.validate':'newData.isString() && newData.val().length <= 64'},
+      at:{'.validate':'newData.val() == now'},by:{'.validate':'newData.val() == auth.uid'},$other:{'.validate':false}}}}}}};
 const target=path.resolve(__dirname,'../database.rules.json');
 const text=JSON.stringify(rules,null,2)+'\n';
 if(process.argv.includes('--check')){if(fs.readFileSync(target,'utf8').replaceAll('\r\n','\n')!==text)throw Error('Rules out of date. Run node scripts/build-rules.cjs');}

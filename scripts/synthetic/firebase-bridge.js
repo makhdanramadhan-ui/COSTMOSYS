@@ -347,6 +347,27 @@
     }, 2500);
     return id;
   }
+  async function requestWifiCommand({ action, ssid, pass }) {
+    need('admin');
+    const id = crypto.randomUUID();
+    espCommands = { ...espCommands, wifi: { id, action, ssid, at: nowMs(), by: user.uid } };
+    emitWifi();
+    setTimeout(() => {
+      const { wifi, ...rest } = espCommands;
+      if (action === 'scan') {
+        espCommands = { ...rest, wifiResult: { id, action, result: 'ok', ts: nowMs(), networks: [
+          { ssid: espStatus.ssid || 'Kandang-WiFi', rssi: -52, secured: true }, { ssid: 'Hotspot-HP', rssi: -64, secured: true },
+          { ssid: 'Wifi-Tetangga', rssi: -81, secured: true }, { ssid: 'Kafe-Gratis', rssi: -70, secured: false }] } };
+      } else {
+        const ok = espStatus.wifiSaved.includes(ssid) || typeof pass === 'string';
+        if (ok) espStatus.wifiSaved = [ssid, ...espStatus.wifiSaved.filter(s => s !== ssid)].slice(0, 5);
+        const fallback = espStatus.ssid;
+        if (ok) espStatus.ssid = ssid;
+        espCommands = { ...rest, wifiResult: { id, action, result: ok ? 'ok' : 'fail', ssid, reason: ok ? '' : 'Password salah atau ditolak', fallback: ok ? '' : fallback, ts: nowMs() } };
+      }
+      emitWifi();
+    }, 2500);
+  }
   function b64Url(str){
     const raw=typeof btoa==='function'?btoa(unescape(encodeURIComponent(str))):Buffer.from(str,'utf8').toString('base64');
     return raw.replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
@@ -375,7 +396,7 @@
     }
     return rows;
   }
-  window.SCSFirebase = { connect, login, logout, getIdToken, readHerdDaysRange, readTelemetryLogsRange, pushControl, pushOverride, pushEvent, subscribeUsers, saveUser, createUser, removeUserAccess, subscribeWifiReset, requestWifiReset, now: nowMs };
+  window.SCSFirebase = { connect, login, logout, getIdToken, readHerdDaysRange, readTelemetryLogsRange, pushControl, pushOverride, pushEvent, subscribeUsers, saveUser, createUser, removeUserAccess, subscribeWifiReset, requestWifiReset, requestWifiCommand, now: nowMs };
   window.SCS_SYNTHETIC = { scenario, liveBaseUrl: '', accounts: Object.keys(accounts), advance(seconds){
     if(!Number.isFinite(seconds)||seconds<0||seconds>86400)throw new Error('Rentang waktu sintetis tidak valid.');
     if(frozenClock!==null)frozenClock+=seconds*1000;else clockOffset+=seconds*1000;

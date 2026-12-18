@@ -113,6 +113,12 @@ async function requestWifiReset(){
   await set(ref(db,base()+'/commands/wifiReset'),{id,at:serverTimestamp(),by:auth.currentUser.uid});
   return id;
 }
+async function requestWifiCommand({action,ssid,pass}){
+  need('admin');
+  const command={id:crypto.randomUUID(),action,at:serverTimestamp(),by:auth.currentUser.uid};
+  if(action==='connect'){command.ssid=ssid;if(typeof pass==='string')command.pass=pass;}
+  await set(ref(db,base()+'/commands/wifi'),command);
+}
 async function removeUserAccess(uid){
   need('admin');if(uid===auth.currentUser.uid)throw new Error('Akun sendiri tidak dapat dihapus.');
   return remove(ref(db,`access/${uid}`));
@@ -134,4 +140,4 @@ async function readTelemetryLogsRange(startMs,endMs){
   snap.forEach(child=>{const raw=child.val();if(raw&&typeof raw.ts==='number')rows.push(SCSTelemetry.logRow(raw));});
   return rows;
 }
-window.SCSFirebase={connect,login,logout:()=>signOut(auth),getIdToken,readHerdDaysRange,readTelemetryLogsRange,pushControl,pushOverride,pushEvent,subscribeUsers,saveUser,createUser,removeUserAccess,subscribeWifiReset,requestWifiReset,now};
+window.SCSFirebase={connect,login,logout:()=>signOut(auth),getIdToken,readHerdDaysRange,readTelemetryLogsRange,pushControl,pushOverride,pushEvent,subscribeUsers,saveUser,createUser,removeUserAccess,subscribeWifiReset,requestWifiReset,requestWifiCommand,now};
