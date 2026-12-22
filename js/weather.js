@@ -18,13 +18,13 @@
   }
 
   function needed(view) {
-    return view.online && (view.validCount === 0 || view.humidityValidCount === 0);
+    return view.online && (view.validCount === 0 || !finite(view.humidityAvg));
   }
 
   function climate(view, weather, nowMs) {
     const usable = weather && nowMs - weather.fetchedAt <= MAX_AGE_MS ? weather : null;
     const tempFallback = view.online && view.validCount === 0;
-    const rhFallback = view.online && view.humidityValidCount === 0;
+    const rhFallback = view.online && !finite(view.humidityAvg);
     const avg = tempFallback ? (usable ? usable.tempC : null) : view.avg;
     const humidityAvg = rhFallback ? (usable ? usable.rh : null) : view.humidityAvg;
     const thi = tempFallback || rhFallback ? (finite(avg) && finite(humidityAvg) ? SCS.thiOf(avg, humidityAvg) : null) : view.thi;

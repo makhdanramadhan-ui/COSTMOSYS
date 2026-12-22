@@ -156,9 +156,8 @@ function renderSensors(){
   const temperatureActive=isAppliedBasis('temperature'), thiActive=isAppliedBasis('thi');
   document.querySelectorAll('[data-threshold-basis]').forEach(el=>{ el.hidden=!isAppliedBasis(el.dataset.thresholdBasis); });
   const shownClimate = SCSWeather.climate(sensorView, weather, Date.now());
-  $('tempSource').textContent = shownClimate.tempFallback ? 'Fallback OpenWeather · semua DS mati' : 'DS18B20';
-  $('rhSource').textContent = shownClimate.rhFallback ? 'Fallback OpenWeather · semua DHT mati' : 'DHT22';
-  $('thiSource').textContent = shownClimate.tempFallback || shownClimate.rhFallback ? 'Memakai data fallback OpenWeather' : 'Agregat suhu & kelembapan';
+  $('tempSource').textContent = shownClimate.tempFallback ? 'Suhu udara' : 'DS18B20';
+  $('rhSource').textContent = sensorView.humidityValidCount ? 'DHT22' : 'Kelembapan relatif';
   const shown = temps.filter(SCSTelemetry.finite);
   const avg = shownClimate.avg;
   $('avgTemp').textContent = fmtValue(avg);
@@ -278,7 +277,7 @@ function renderConditions(){
         ? 'Menunggu threshold THI tersimpan dari perangkat.'
         : !view.online
           ? 'Pembacaan sensor tidak terkini. Nilai lama tidak dinilai.'
-          : 'THI belum tersedia (memerlukan minimal 1 DS dan 1 DHT terkini).';
+          : 'THI belum tersedia (memerlukan suhu dan kelembapan terkini).';
   const c = stress.confirmation, sc = SCSHerd.STRESS_CONFIG;
   const pct = v => `${NUM_ID.format(v * 100)}%`;
   $('condLevelBehavior').textContent = state === 'checking'
@@ -838,7 +837,7 @@ function autoControl(){
     return;
   }
   const available=appliedCfg.controlBasis==='thi' ? SCSTelemetry.finite(sensorView.thi) : SCSTelemetry.finite(sensorView.avg);
-  if(appliedCfg.mode==='auto' && !available){ $('sprinklerReason').textContent=`Otomatis ${basisName(appliedCfg)} diblokir: ${appliedCfg.controlBasis==='thi' ? 'belum ada suhu DS dan RH DHT terkini.' : 'belum ada suhu DS terkini.'}`; return; }
+  if(appliedCfg.mode==='auto' && !available){ $('sprinklerReason').textContent=`Otomatis ${basisName(appliedCfg)} diblokir: ${appliedCfg.controlBasis==='thi' ? 'belum ada suhu dan kelembapan terkini.' : 'belum ada suhu DS terkini.'}`; return; }
   const value=metricValue(sensorView,appliedCfg);
   $('sprinklerReason').textContent=`${basisName(appliedCfg)} ${fmtValue(value)}${basisUnit(appliedCfg)} · threshold ${appliedCfg.threshold.toFixed(1)}${basisUnit(appliedCfg)}. Proteksi otomatis tetap aktif.`;
 }
@@ -1502,7 +1501,7 @@ function syncButtons(){
     ? `Profil ${basisName(CFG)} berjalan sepanjang waktu memakai ${thi ? 'suhu dan kelembapan' : 'suhu'} terbaru. Batas harian dipakai bersama.`
     : 'Sprinkler menyala sesuai jendela waktu WIB tanpa threshold suhu atau THI.';
   $('basisTemperatureHint').textContent = 'Minimal 1 DS terbaca · sepanjang waktu';
-  $('basisThiHint').textContent = 'Minimal 1 DS + 1 DHT terbaca · sepanjang waktu';
+  $('basisThiHint').textContent = 'Suhu dan kelembapan terkini · sepanjang waktu';
   $('inMaxDur').value = CFG.maxDuration / 60; $('inCooldown').value = CFG.cooldown / 60; $('inMaxCycles').value = CFG.maxCyclesPerDay;
   $('protectionTitle').textContent = isThresh ? 'Threshold & proteksi' : 'Durasi & proteksi';
   $('threshGroup').style.display = isThresh ? '' : 'none';

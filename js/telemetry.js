@@ -58,7 +58,8 @@
     const backendCount = Number.isInteger(raw.validCount) ? raw.validCount : validCount;
     const avg = validCount && backendCount === validCount && temperature(raw.avg) ? raw.avg : average(s);
     const leftAge = finite(raw.leftAgeMs) ? raw.leftAgeMs : null;
-    const humidityAvg=average(h), thiComplete=validCount===6 && humidityValidCount===4, thi=SCS.thiOf(avg,humidityAvg);
+    const deviceHumidity = online && raw.humiditySource === 'openweather' && humidity(raw.humidityAvg) ? raw.humidityAvg : null;
+    const humidityAvg=average(h) ?? deviceHumidity, thiComplete=validCount===6 && humidityValidCount===4, thi=SCS.thiOf(avg,humidityAvg);
     const policyVersion=raw.controlPolicyVersion || 0;
     return { s, h, d, avg, humidityAvg, thi, thiValid: finite(thi), thiComplete, validCount, humidityValidCount,
       controlPolicyVersion:policyVersion, controlBasis:raw.controlBasis === 'thi' ? 'thi' : 'temperature',

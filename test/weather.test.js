@@ -40,6 +40,21 @@ test('healthy sensors, offline device, or stale weather never show OpenWeather v
   assert.equal(stale.thi, null);
 });
 
+test('humidity reported by the device fills readings and history without counting as DHT', () => {
+  const raw = { ts: NOW, validMask: 63, validCount: 6, avg: 30, t1: 30, t2: 30, t3: 30, t4: 30, t5: 30, t6: 30,
+    humidityValidMask: 0, humidityAvg: 82, humiditySource: 'openweather' };
+  const view = T.view(raw, NOW);
+  assert.equal(view.humidityAvg, 82);
+  assert.equal(view.humidityValidCount, 0);
+  assert.equal(W.needed(view), false);
+  assert.equal(W.climate(view, null, NOW).humidityAvg, 82);
+  const row = T.logRow(raw);
+  assert.equal(row.humidityAvg, 82);
+  assert.ok(Number.isFinite(row.thi));
+  assert.equal(T.view({ ...raw, humiditySource: null }, NOW).humidityAvg, null);
+  assert.equal(T.view({ ...raw, humidityValidMask: 1, h1: 60 }, NOW).humidityAvg, 60);
+});
+
 test('invalid OpenWeather payloads are rejected', () => {
   assert.equal(W.parse({ main: { temp: 'x', humidity: 50 } }, NOW), null);
   assert.equal(W.parse({ main: { temp: 25, humidity: 140 } }, NOW), null);
