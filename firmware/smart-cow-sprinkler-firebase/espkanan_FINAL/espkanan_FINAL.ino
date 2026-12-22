@@ -60,8 +60,13 @@ constexpr uint32_t WIFI_CONNECT_WINDOW_MS = 20000;
 constexpr uint32_t WIFI_SETUP_WINDOW_MS = 180000;
 constexpr uint32_t WIFI_RESET_WINDOW_MS = 300000;
 constexpr uint32_t WIFI_RESET_MAX_AGE_MS = 120000;
-constexpr uint16_t FIREBASE_TIMEOUT_MS = 4000;
+constexpr uint32_t LOG_RETRY_MS = 5000;
+constexpr uint16_t FIREBASE_TIMEOUT_MS = 10000;
+constexpr uint32_t FIREBASE_HANDSHAKE_TIMEOUT_S = 20;
+constexpr uint32_t FIREBASE_OFFLINE_MS = 60000;
+constexpr uint32_t FIREBASE_BOOT_WAIT_MS = 30000;
 constexpr uint32_t WEATHER_REFRESH_MS = 600000;
+constexpr uint32_t WEATHER_RETRY_MS = 30000;
 constexpr uint32_t WEATHER_MAX_AGE_MS = 3600000;
 constexpr double BARN_LAT = -6.5564717;
 constexpr double BARN_LON = 106.7178346;
@@ -71,7 +76,7 @@ constexpr uint8_t MAX_SAVED_WIFI = 5;
 constexpr uint16_t DNS_PORT = 53;
 constexpr uint32_t WIFI_STORE_MAGIC = 0x57464331;
 constexpr uint8_t MAX_SLOTS = 6;
-const char FW_VERSION[] = "3.5.0-wifi-remote";
+const char FW_VERSION[] = "3.6.0-firebase-patient";
 constexpr uint8_t CONTROL_POLICY_VERSION = 3;
 constexpr uint8_t CONTROL_CAPABILITY_VERSION = 4;
 
@@ -136,7 +141,7 @@ struct Snapshot {
   float dhtTemperature[4];
   uint32_t temperatureAgeMs[6];
   float thi;
-  bool thiComplete, useThi;
+  bool thiComplete, useThi, humidityFromWeather;
   CycleStored cycle;
   CycleSource cycleSource;
   int32_t cycleRemain;
@@ -159,7 +164,7 @@ void buildSnapshot(Snapshot &out);
 bool parseControl(const String &body, ControlConfig &out);
 void sendTelemetry(const Snapshot &state);
 void writeClimateRows(const Snapshot &state);
-void sendLog(const Snapshot &state);
+bool sendLog(const Snapshot &state);
 void sendStatus(const Snapshot &state);
 bool sendEvent(const RelayEvent &event);
 void fillHumidity(JsonDocument &doc, const Snapshot &state);
@@ -237,7 +242,7 @@ enum WifiPhase : uint8_t { WIFI_UP, WIFI_NOTICE, WIFI_TRYING, WIFI_COOLDOWN, WIF
 volatile uint8_t wifiPhase = WIFI_UP;
 volatile uint8_t wifiAttempt = 0;
 volatile bool fbConnectedFlag = false;
-volatile uint8_t fbFailStreak = 0;
+uint32_t fbLastOkAt = 0;
 uint32_t manualOffNoticeUntil = 0;
 volatile uint8_t lastDisconnectReason = 0;
 bool portalConnecting = false;
@@ -414,7 +419,7 @@ void serviceLcd(const Snapshot &state) {
     if (fbOk) {
       lcdStage = LCD_BOOT_FB_OK;
       lcdStageAt = now;
-    } else if (uint32_t(now - lcdStageAt) >= 10000) {
+    } else if (uint32_t(now - lcdStageAt) >= FIREBASE_BOOT_WAIT_MS) {
       lcdStage = LCD_BOOT_FB_FAIL;
       lcdStageAt = now;
     }
@@ -510,7 +515,7 @@ void serviceLcd(const Snapshot &state) {
 void writeClimateRows(const Snapshot &state) {
   char row0[17], row1[17];
   float avg = state.avg, rh = state.humidityAvg, wxTemp, wxRh;
-  bool avgOk = state.validCount > 0 && isfinite(avg), rhOk = state.humidityValidCount > 0 && isfinite(rh);
+  bool avgOk = state.validCount > 0 && isfinite(avg), rhOk = isfinite(rh);
   if ((!avgOk || !rhOk) && weatherReading(wxTemp, wxRh)) {
     if (!avgOk) { avg = wxTemp; avgOk = true; }
     if (!rhOk) { rh = wxRh; rhOk = true; }
@@ -746,9 +751,12 @@ void buildSnapshot(Snapshot &out) {
       sum += out.humidity[i];
     }
   }
-  out.humidityAvg = out.humidityValidCount ? sum / out.humidityValidCount : NAN;
+  float weatherT, weatherH;
+  out.humidityFromWeather = !out.humidityValidCount && weatherReading(weatherT, weatherH);
+  if (out.humidityFromWeather) out.humidityAvg = weatherH;
+  else out.humidityAvg = out.humidityValidCount ? sum / out.humidityValidCount : NAN;
   out.thiComplete = out.complete && out.humidityValidMask == 15;
-  out.thi = out.validCount && out.humidityValidCount ? aggregateThi(out.avg, out.humidityAvg) : NAN;
+  out.thi = out.validCount && isfinite(out.humidityAvg) ? aggregateThi(out.avg, out.humidityAvg) : NAN;
   out.useThi = control.useThi;
   out.relayOn = relayOn;
   out.capturedAt = now;
@@ -819,7 +827,7 @@ void applyLogic(const Snapshot &state) {
   env.manualMode = !strcmp(control.mode, "manual"); env.manualOn = !strcmp(control.manual, "on");
   env.autoSchedule = !strcmp(control.autoSource, "schedule"); env.scheduleActive = state.scheduleOn;
   env.thiBasis = control.useThi; env.completeTemp = state.validCount > 0;
-  env.completeThi = state.validCount > 0 && state.humidityValidCount > 0;
+  env.completeThi = isfinite(state.thi);
   env.manualOffEdge = manualOffEdge; manualOffEdge = false;
   env.value = control.useThi ? state.thi : state.avg; env.threshold = control.threshold;
   CycleOut result = cycleStep(cycleState, env, saveCycle);
@@ -851,14 +859,18 @@ bool fbRequest(const char *path, const String &payload, bool post) {
   return true;
 }
 
-bool fbWrite(const char *path, const String &payload, bool post = false) {
-  bool ok = fbRequest(path, payload, post) || (!post && fbRequest(path, payload, post));
+void recordFirebaseResult(bool ok) {
   if (ok) {
-    fbFailStreak = 0;
+    fbLastOkAt = millis();
     fbConnectedFlag = true;
-  } else if (++fbFailStreak >= 2) {
+  } else if (uint32_t(millis() - fbLastOkAt) >= FIREBASE_OFFLINE_MS) {
     fbConnectedFlag = false;
   }
+}
+
+bool fbWrite(const char *path, const String &payload, bool post = false, bool retry = true) {
+  bool ok = fbRequest(path, payload, post) || (!post && retry && fbRequest(path, payload, post));
+  recordFirebaseResult(ok);
   return ok;
 }
 
@@ -877,15 +889,12 @@ String fbGet(const char *path) {
   if (code != 200) {
     Serial.printf("Firebase GET %s gagal: %d\n", path, code);
     tls.stop();
-    if (++fbFailStreak >= 2) fbConnectedFlag = false;
-  } else {
-    fbFailStreak = 0;
-    fbConnectedFlag = true;
   }
+  recordFirebaseResult(code == 200);
   return body;
 }
 
-void fetchWeather() {
+bool fetchWeather() {
   WiFiClient plain;
   HTTPClient wx;
   char url[192];
@@ -893,25 +902,26 @@ void fetchWeather() {
     BARN_LAT, BARN_LON, OPENWEATHER_KEY);
   wx.setConnectTimeout(FIREBASE_TIMEOUT_MS);
   wx.setTimeout(FIREBASE_TIMEOUT_MS);
-  if (!wx.begin(plain, url)) return;
+  if (!wx.begin(plain, url)) return false;
   int code = wx.GET();
   String body = code == 200 ? wx.getString() : "";
   wx.end();
   if (code != 200) {
     Serial.printf("OpenWeather gagal: %d\n", code);
-    return;
+    return false;
   }
   JsonDocument doc;
-  if (deserializeJson(doc, body)) return;
+  if (deserializeJson(doc, body)) return false;
   float temp = doc["main"]["temp"] | NAN;
   float rh = doc["main"]["humidity"] | NAN;
-  if (!isfinite(temp) || !isfinite(rh) || rh < 0 || rh > 100) return;
+  if (!isfinite(temp) || !isfinite(rh) || rh < 0 || rh > 100) return false;
   portENTER_CRITICAL(&weatherMux);
   weatherTemp = temp;
   weatherRh = rh;
   weatherAt = millis();
   weatherValid = true;
   portEXIT_CRITICAL(&weatherMux);
+  return true;
 }
 
 int64_t measuredTimestamp(uint32_t capturedAt) {
@@ -932,8 +942,11 @@ void fillHumidity(JsonDocument &doc, const Snapshot &state) {
     if (state.humidityAgeMs[i] == UINT32_MAX) ages.add(nullptr);
     else ages.add(state.humidityAgeMs[i]);
   }
-  if (state.humidityValidCount) doc["humidityAvg"] = state.humidityAvg;
+  if (isfinite(state.humidityAvg)) doc["humidityAvg"] = state.humidityAvg;
   else doc["humidityAvg"] = nullptr;
+  if (state.humidityFromWeather) doc["humiditySource"] = "openweather";
+  else if (state.humidityValidCount) doc["humiditySource"] = "dht";
+  else doc["humiditySource"] = nullptr;
   doc["humidityValidMask"] = state.humidityValidMask;
   doc["humidityValidCount"] = state.humidityValidCount;
   doc["humidityComplete"] = state.humidityValidMask == 15;
@@ -988,15 +1001,15 @@ void sendTelemetry(const Snapshot &state) {
   doc["heap"] = ESP.getFreeHeap();
   String body;
   serializeJson(doc, body);
-  if (fbWrite("telemetry/latest", body)) Serial.println("[Firebase] Telemetry OK");
+  if (fbWrite("telemetry/latest", body, false, false)) Serial.println("[Firebase] Telemetry OK");
 }
 
-void sendLog(const Snapshot &state) {
+bool sendLog(const Snapshot &state) {
   JsonDocument doc;
   fillTelemetry(doc, state);
   String body;
   serializeJson(doc, body);
-  fbWrite("telemetry/log", body, true);
+  return fbWrite("telemetry/log", body, true);
 }
 
 void sendStatus(const Snapshot &state) {
@@ -1900,9 +1913,8 @@ void wifiTask(void *) {
 
 void firebaseTask(void *) {
   tls.setInsecure();
-  tls.setHandshakeTimeout(5);
-  uint32_t lastControl = 0, lastTelemetry = 0, lastLog = 0, lastWeather = 0;
-  bool weatherTried = false;
+  tls.setHandshakeTimeout(FIREBASE_HANDSHAKE_TIMEOUT_S);
+  uint32_t lastControl = 0, lastTelemetry = 0, lastLog = 0, lastWeather = 0, weatherWait = 0;
   bool wasConnected = false, pendingEvent = false;
   RelayEvent event;
   for (;;) {
@@ -1913,7 +1925,6 @@ void firebaseTask(void *) {
     uint32_t now = millis();
     if (WiFi.status() != WL_CONNECTED) {
       fbConnectedFlag = false;
-      fbFailStreak = 0;
       if (wasConnected) {
         tls.stop();
         wasConnected = false;
@@ -1934,10 +1945,9 @@ void firebaseTask(void *) {
       sendTelemetry(state);
     }
     if (xQueuePeek(snapshotQueue, &state, 0) == pdTRUE && (state.validCount == 0 || state.humidityValidCount == 0) &&
-        (!weatherTried || uint32_t(millis() - lastWeather) >= WEATHER_REFRESH_MS)) {
-      weatherTried = true;
+        uint32_t(millis() - lastWeather) >= weatherWait) {
+      weatherWait = fetchWeather() ? WEATHER_REFRESH_MS : WEATHER_RETRY_MS;
       lastWeather = millis();
-      fetchWeather();
     }
     if (uint32_t(millis() - lastControl) >= CONTROL_MS) {
       lastControl = millis();
@@ -1953,7 +1963,7 @@ void firebaseTask(void *) {
     }
     if (uint32_t(millis() - lastLog) >= LOG_MS && xQueuePeek(snapshotQueue, &state, 0) == pdTRUE) {
       lastLog = millis();
-      sendLog(state);
+      if (!sendLog(state)) lastLog = millis() - LOG_MS + LOG_RETRY_MS;
       if (xQueuePeek(snapshotQueue, &state, 0) == pdTRUE) sendStatus(state);
     }
     if (!pendingEvent) pendingEvent = xQueueReceive(eventQueue, &event, 0) == pdTRUE;
